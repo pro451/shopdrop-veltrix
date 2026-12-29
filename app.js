@@ -61,9 +61,31 @@ function emptyShop(filtered){
  '<div class="row" style="justify-content:center"><button class="accent big" data-auth-tab="seller">🏪 Be the first seller</button>'+
  '<button class="primary big" data-auth-tab="buyer">🛒 Create buyer account</button></div>'+
  '<p class="hint">Seller stores are approved by the admin before products go live.</p></section>';}
+function renderStudio(){var u=state.user;
+ if(!u||u.role!=='vendor'){$('#view').innerHTML='<section class="studio"><h2>🏪 Seller Studio</h2><p>Your artisan business HQ — products, fees, KYC/GST, payouts. Separate from the buyer marketplace.</p><button class="accent big" data-auth-tab="seller">🏪 Sign up as Seller</button> <button class="ghost big" data-auth-tab="login">Seller log in</button></section>';return;}
+ $('#view').innerHTML='<section class="studio"><h2>🏪 Seller Studio — '+esc(u.storeName||'')+'</h2>'+
+ '<p>Fees are transparent: commission + 18% GST on commission. No listing fee. COD · UPI · Razorpay.</p>'+
+ '<div class="grid"><div class="card" id="feeBox"><h3>Fees & earnings</h3><p class="muted">Loading…</p></div>'+
+ '<div class="card"><h3>KYC / GST (optional to start)</h3><form id="kycForm">'+
+ '<label>State<select name="state"><option value="">Select state</option>'+ShopDropCore.INDIA_STATES.map(function(x){return '<option>'+esc(x)+'</option>';}).join('')+'</select></label>'+
+ '<label>GSTIN (optional)<input name="gstin" maxlength="15" placeholder="27ABCDE1234F1Z5"></label>'+
+ '<label>PAN (masked, optional)<input name="pan" maxlength="10"></label>'+
+ '<label>UPI ID for payouts (masked)<input name="upiId" maxlength="60"></label>'+
+ '<button class="primary">Save KYC/GST</button><p class="hint" id="kycMsg"></p></form></div>'+
+ '<div class="card"><h3>Quick links</h3><p><a class="primary btn" href="#/sell">Add products</a></p><p><a class="ghost btn" href="#/orders">Store orders + GST invoices</a></p></div></div></section>';
+ api('/api/vendors/me/fees').then(function(r){if(r.status!==200)return;var f=r.json;
+  $('#feeBox').innerHTML='<h3>Fees & earnings</h3><p>Commission <b>'+f.commissionPct+'%</b></p>'+
+  '<p class="muted">Example ₹1,000 sale: commission '+S.money(f.example.commissionMinor/100)+
+  ' + GST on fee '+S.money(f.example.gstOnCommissionMinor/100)+' → you receive <b>'+
+  S.money(f.example.sellerReceivesMinor/100)+'</b></p><p>Delivered gross: <b>'+
+  S.money(f.deliveredGrossMinor/100)+'</b> · you receive '+S.money(f.fees.sellerReceivesMinor/100)+'</p>';});
+ $('#kycForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
+  api('/api/vendors/me/kyc',{method:'PATCH',body:{state:f.get('state')||undefined,
+   gstin:f.get('gstin')||undefined,pan:f.get('pan')||undefined,upiId:f.get('upiId')||undefined}})
+  .then(function(r){$('#kycMsg').textContent=r.status<300?'KYC '+r.json.kyc.status+'. '+r.json.note:r.json.error;});};}
 function renderShop(){var q={search:$('#search').value,category:$('#category').value,sort:$('#sort').value};
  var list=S.filterProducts(state.products,q);
- $('#view').innerHTML='<div class="row between"><h2>Shop</h2><span class="muted">'+list.length+' products</span></div>'+
+ $('#view').innerHTML='<div class="row between buyer-hero"><h2>🛍️ Buyer Marketplace — Handmade & Artisan India</h2><span class="muted">'+list.length+' products</span></div>'+
   (list.length?'<div class="grid">'+list.map(productCard).join('')+'</div>':emptyShop(!!(q.search||q.category!=='All')));
  var c=$('#clearFilters');if(c)c.onclick=function(){$('#search').value='';$('#category').value='All';renderShop();};
  counts();}
@@ -84,7 +106,7 @@ function renderSell(){var u=state.user;
   $('#recheck').onclick=function(){refreshMe().then(renderSell);};return;}
  if(u.role==='vendor'||u.role==='admin'){
   var mine=state.products.filter(function(p){return p.vendorId===u.vendorId;});
-  $('#view').innerHTML='<div class="two"><section class="card"><h2>Add a real product</h2><p class="muted">Store: <b>'+esc(u.storeName||'Admin')+'</b> · approved ✅</p><form id="productForm"><label>Product name<input required name="name" maxlength="70"></label><label>Category<select name="category"><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option><option>Beauty</option><option>Sports</option><option>Other</option></select></label><label>Price QAR<input required type="number" min="1" max="100000" step="0.01" name="price"></label><label>Stock<input required type="number" min="0" max="100000" name="stock" value="10"></label><label>Emoji / icon<input name="emoji" maxlength="4" placeholder="🛍️"></label><label>Description<textarea name="desc" maxlength="500"></textarea></label><button class="primary">Publish product</button><p class="hint" id="prodMsg"></p></form></section>'+
+  $('#view').innerHTML='<div class="two"><section class="card"><h2>Add a real product</h2><p class="muted">Store: <b>'+esc(u.storeName||'Admin')+'</b> · approved ✅</p><form id="productForm"><label>Product name<input required name="name" maxlength="70"></label><label>Category<select name="category"><option>Handmade</option><option>Artisan</option><option>Textiles & Weaving</option><option>Jewellery</option><option>Pottery & Ceramics</option><option>Woodwork</option><option>Paintings & Art</option><option>Metalwork</option><option>Leather Goods</option><option>Home Decor</option><option>Vintage</option><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option><option>Beauty</option><option>Sports</option><option>Other</option></select></label><label>Price ₹ (GST-inclusive)<input required type="number" min="1" max="100000" step="0.01" name="price"></label><label>Stock<input required type="number" min="0" max="100000" name="stock" value="10"></label><label>Emoji / icon<input name="emoji" maxlength="4" placeholder="🛍️"></label><label>Description<textarea name="desc" maxlength="500"></textarea></label><button class="primary">Publish product</button><p class="hint" id="prodMsg"></p></form></section>'+
   '<section class="card"><h2>Your products ('+mine.length+')</h2>'+(mine.length?mine.map(function(p){return '<div class="line"><span>'+esc(p.emoji||'🛍️')+' <b>'+esc(p.name)+'</b><br><span class="muted">'+S.money(p.price)+' · '+p.stock+' in stock</span></span><button data-del-product="'+p.id+'">Remove</button></div>';}).join(''):'<p class="muted">No products yet — add your first real product on the left. It appears in the shop instantly.</p>')+'</section></div>';
   $('#productForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
    var payload={name:f.get('name'),category:f.get('category'),price:+f.get('price'),stock:+f.get('stock'),
@@ -129,7 +151,15 @@ function renderAdmin(){var u=state.user;
    api('/api/admin/invite',{method:'POST',body:{role:f.get('role')}})
    .then(function(r){$('#inviteOut').textContent=r.status<300?'Invite token (copy now): '+r.json.inviteToken:r.json.error;});};
   counts();}).catch(function(){banner('Offline — admin data not loaded');});}
-function renderLegal(){$('#view').innerHTML='<section class="card"><h2>Legal & policies</h2><h3>Privacy</h3><p>We collect only order, delivery and account details needed to run Shop Drop. We do not sell personal data.</p><h3>Terms</h3><p>Prices in QAR, set by sellers. Sellers are responsible for product accuracy and fulfilment. Shop Drop may cancel fraudulent orders and suspend sellers.</p><h3>Returns & refunds</h3><p>Unused items may be returned within 14 days with photos for inspection. Refunds go to the original payment method, or cash for COD after inspection.</p><h3>Shipping</h3><p>QAR 15 per seller, free over QAR 200 per seller. Supported areas shown at checkout.</p></section>';}
+function renderLegal(){$('#view').innerHTML='<section class="card"><h2>Legal, privacy & policies</h2>'+
+ '<h3>Privacy</h3><p>We collect only account, order, delivery and (for sellers) KYC/GST details needed to run Shop Drop. We do not sell personal data. Emails are hidden from other users by default. PAN/bank details are stored masked. Download your data anytime: Account → Export my data. Delete your account anytime after open orders/payouts finish.</p>'+
+ '<h3>Kids & parents</h3><p>Buyers under 18 need parent/guardian consent at signup. Sellers must be 18+ (KYC/GST). Parents can set a monthly spending cap in Account.</p>'+
+ '<h3>SMS consent</h3><p>SMS codes/order messages only if you tick consent. Reply STOP or use opt-out to stop SMS. Rate-limited, never marketing spam.</p>'+
+ '<h3>Keys & security</h3><p>No secret keys in the frontend — payment/CAPTCHA secrets stay on the server. Row ownership is checked on every request (your orders/cart/invoices are yours only). No face recognition anywhere; camera/mic are disabled by policy. Fonts are system/self-hosted — no third-party font tracking.</p>'+
+ '<h3>Chatbot disclaimer</h3><p>Bot replies are guidance only — no promise on refunds, prices or delivery dates. A human confirms orders and money.</p>'+
+ '<h3>Terms & fees</h3><p>Prices in ₹, GST-inclusive, set by sellers. Marketplace commission (default 10%) + 18% GST on commission is shown in Seller Studio before you sell — no hidden fees, no listing fee. GST invoice (CGST/SGST or IGST) is generated per order.</p>'+
+ '<h3>Returns & refunds</h3><p>Unused items may be returned within 14 days with photos for inspection. Refunds go to the original payment method (UPI/Razorpay), or cash for COD after inspection.</p>'+
+ '<h3>Shipping India</h3><p>₹49 per seller, free at ₹999+ per seller. State + 6-digit PIN required. Qatar areas also supported by API.</p></section>';}
 function renderAccount(){var u=state.user;
  if(!u){$('#view').innerHTML='<section class="card empty"><span class="big-emoji">👋</span><h2>Account</h2><p>Create a buyer or seller account — they are separate.</p><div class="row" style="justify-content:center"><button class="primary big" data-auth-tab="buyer">🛒 Buyer signup</button><button class="accent big" data-auth-tab="seller">🏪 Seller signup</button><button class="ghost big" data-auth-tab="login">Log in</button></div></section>';return;}
  $('#view').innerHTML='<section class="card"><h2>'+esc(u.name)+'</h2><p><span class="tag">'+esc(u.accountType||u.role)+'</span> '+esc(u.email)+(u.storeName?' · Store: <b>'+esc(u.storeName)+'</b> ('+esc(u.vendorStatus||'')+')':'')+'</p><p class="muted">Points, notifications and messages load from the server. Reviews need a delivered order. Pay only inside Shop Drop.</p><div class="row"><button class="primary" id="notifBtn">My notifications</button><button id="logoutBtn">Log out</button></div><div id="accountOut"></div></section>';
@@ -140,6 +170,8 @@ function renderAccount(){var u=state.user;
   '<form id="profileForm"><label>Bio (max 5000 chars)<textarea name="bio" maxlength="5000" rows="3">'+esc(u.bio||'')+'</textarea></label>'+
   '<label class="check"><input type="checkbox" name="hideEmail"'+(u.hideEmail!==false?' checked':'')+'> Hide my email from other users</label>'+
   '<button class="primary">Save profile</button><p class="hint" id="profileMsg"></p></form>'+
+  '<form id="capForm"><label>Monthly spending cap ₹ (0 = no cap)<input name="cap" type="number" min="0" value="'+(u.spendingCapMinor?u.spendingCapMinor/100:0)+'"></label><button>Set spending cap</button><p class="hint" id="capMsg"></p></form>'+
+  '<div class="row"><button id="exportBtn">Export my data</button></div>'+
   '<hr><button id="deleteBtn" class="accent">Delete my account</button>'+
   '<p class="hint">Finish open orders/payouts first. After deletion you can sign up again with the same email.</p>');
  $('#profileForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
@@ -151,6 +183,13 @@ function renderAccount(){var u=state.user;
   Notification.requestPermission().then(function(p){
    banner(p==='granted'?'Notifications on.':'Notifications denied — no problem, in-app notifications still work.');})
   .catch(function(){banner('Notification permission unavailable — in-app notifications still work.');});};
+ $('#capForm').onsubmit=function(e){e.preventDefault();var v=+new FormData(e.target).get('cap');
+  api('/api/me',{method:'PATCH',body:{spendingCapMinor:v>0?Math.round(v*100):null}})
+  .then(function(r){$('#capMsg').textContent=r.status<300?'Cap saved. Server blocks orders over it.':r.json.error;});};
+ $('#exportBtn').onclick=function(){api('/api/me/export').then(function(r){
+  var blob=new Blob([JSON.stringify(r.json,null,2)],{type:'application/json'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='shopdrop-my-data.json';a.click();});};
  $('#deleteBtn').onclick=function(){if(!confirm('Delete your account? This cannot be undone.'))return;
   api('/api/me',{method:'DELETE'}).then(function(r){
    if(r.status<300){localStorage.removeItem('shopdrop.token');state.user=null;state.cart=[];save();
@@ -171,7 +210,7 @@ document.addEventListener('visibilitychange',function(){
  if(!document.hidden){syncCartFromServer();retryUploads();}});
 window.addEventListener('focus',syncCartFromServer);
 function route(){var h=location.hash||'#/';
- if(h.startsWith('#/vendors'))renderVendors();else if(h.startsWith('#/sell'))renderSell();
+ if(h.startsWith('#/studio'))renderStudio();else if(h.startsWith('#/vendors'))renderVendors();else if(h.startsWith('#/sell'))renderSell();
  else if(h.startsWith('#/orders'))renderOrders();else if(h.startsWith('#/admin'))renderAdmin();
  else if(h.startsWith('#/legal'))renderLegal();else if(h.startsWith('#/account'))renderAccount();
  else renderShop();counts();}
@@ -187,7 +226,7 @@ function renderCart(){var t=S.cartTotals(state.cart,state.products,state.coupon)
   return p?'<div class="line"><span>'+esc(p.emoji||'🛍️')+' <b>'+esc(p.name)+'</b><br><span class="muted">'+S.money(p.price)+' × '+l.qty+'</span></span><span><button data-dec="'+p.id+'">−</button> <button data-inc="'+p.id+'">+</button></span></div>':'';}).join('')||'<p>Cart is empty. Add real products from the shop.</p>';
  openDrawer('<h2>Your cart</h2>'+lines+'<form id="couponForm"><label>Coupon (if the store gave you one)<input name="code"></label><button>Apply</button></form>'+
  '<div class="line"><span>Subtotal</span><b>'+S.money(t.subtotal)+'</b></div><div class="line"><span>Shipping (est.)</span><b>'+S.money(t.shipping)+'</b></div><div class="line"><span>Total (server confirms)</span><b>'+S.money(t.total)+'</b></div>'+
- '<h3>Checkout</h3><form id="checkoutForm"><label>Name<input required name="customer" maxlength="60" value="'+esc(state.user?state.user.name:'')+'"></label><label>Phone / WhatsApp<input required name="phone" maxlength="20"></label><label>Area<select name="area"><option>Doha</option><option>Lusail</option><option>Al Wakrah</option><option>Al Rayyan</option><option>Al Khor</option><option>Umm Salal</option><option>Mesaieed</option><option>Al Daayen</option></select></label><label>Address<textarea required name="address" maxlength="200"></textarea></label><label>Payment<select name="payment"><option>COD — Cash on Delivery</option><option>Payment link (card)</option></select></label><button class="primary wide">Place order</button><p class="muted">Totals are recalculated on the server. Never enter card details on this page.</p></form>');
+ '<h3>Checkout · India</h3><form id="checkoutForm"><label>Name<input required name="customer" maxlength="60" value="'+esc(state.user?state.user.name:'')+'"></label><label>Phone / WhatsApp<input required name="phone" maxlength="20" inputmode="tel"></label><label>State<select name="state">'+(window.ShopDropCore?ShopDropCore.INDIA_STATES:['Maharashtra']).map(function(x){return '<option>'+esc(x)+'</option>';}).join('')+'</select></label><label>PIN code<input required name="pin" maxlength="6" inputmode="numeric" pattern="[1-9][0-9]{5}" placeholder="411001"></label><label>Address<textarea required name="address" maxlength="200"></textarea></label><label>Payment<select name="payment"><option value="COD">COD — Cash on Delivery</option><option value="upi">UPI</option><option value="razorpay">Razorpay (card/UPI/netbanking)</option></select></label><button class="primary wide">Place order</button><p class="muted">GST-inclusive total, GST invoice after order. Shipping ₹49/seller, free ≥₹999. Totals recalculated on server. Never enter card/UPI PIN on this page.</p></form>');
  var draft=load('checkoutDraft',{});
  ['customer','phone','address'].forEach(function(k){var el=document.querySelector('#checkoutForm [name="'+k+'"]');
   if(el&&draft[k]&&!el.value)el.value=draft[k];});
@@ -204,8 +243,8 @@ var checkoutBusy=false;
 function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)return;checkoutBusy=true;
  var f=new FormData(e.target);var btn=e.target.querySelector('button.primary');
  if(btn){btn.disabled=true;btn.textContent='Placing order…';}
- var payload={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),area:f.get('area'),
-  payment:String(f.get('payment')).startsWith('COD')?'COD':'card',
+ var payload={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),
+  country:'IN',state:f.get('state'),pin:f.get('pin'),payment:f.get('payment'),
   coupon:state.coupon?state.coupon.code:undefined,
   items:state.cart,idempotencyKey:idemKey()};
  localStorage.setItem('shopdrop.pendingOrder',JSON.stringify(payload));
@@ -268,6 +307,17 @@ document.addEventListener('click',function(e){
   .then(function(){banner('Seller suspended');refresh();});
  if(b.dataset.delProduct)api('/api/products/'+b.dataset.delProduct,{method:'DELETE'})
   .then(function(r){banner(r.status<300?'Product removed':r.json.error);refresh();});
+ if(b.dataset.invoice)api('/api/orders/'+b.dataset.invoice+'/invoice').then(function(r){
+  if(r.status!==200){banner(r.json.error);return;}var inv=r.json.invoice;
+  openDrawer('<h2>GST Invoice '+esc(inv.number)+'</h2><p>'+esc(inv.buyer.name)+' · '+
+   esc(inv.buyer.state||'')+' '+esc(inv.buyer.pin||'')+'</p>'+
+   inv.vendors.map(function(v){return '<div class="line"><span><b>'+esc(v.store)+'</b><br><span class="muted">GSTIN '+
+    esc(v.gstin||'unregistered')+' · Taxable '+S.money(v.gst.taxableMinor/100)+
+    (v.gst.igstMinor?' · IGST '+S.money(v.gst.igstMinor/100)
+     :' · CGST '+S.money(v.gst.cgstMinor/100)+' + SGST '+S.money(v.gst.sgstMinor/100))+
+    '<br>Commission '+S.money(v.fees.commissionMinor/100)+' + GST on fee '+
+    S.money(v.fees.gstOnCommissionMinor/100)+'</span></span><b>'+S.money(v.grossMinor/100)+'</b></div>';}).join('')+
+   '<div class="line"><span>Total (GST-inclusive)</span><b>'+S.money(inv.totalMinor/100)+'</b></div><p class="hint">'+esc(inv.note)+'</p>');});
  if(b.dataset.advance){var flow=['Placed','Confirmed','Packed','Shipped','Delivered'];
   var next=flow[flow.indexOf(b.dataset.status)+1];if(!next)return;
   api('/api/orders/'+b.dataset.advance,{method:'PATCH',body:{status:next}})
@@ -297,7 +347,11 @@ $('#authForm').onsubmit=function(e){e.preventDefault();if(authBusy)return;
  var path='/api/auth/login';
  if(authTab!=='login'){path='/api/auth/register';payload.accountType=authTab;
   payload.name=f.get('name');payload.phone=f.get('phone')||undefined;
-  payload.hideEmail=!!f.get('hideEmail');
+  payload.hideEmail=!!f.get('hideEmail');payload.ageConfirmed=!!f.get('ageConfirmed');
+  payload.parentConsent=!!f.get('parentConsent');payload.isMinor=!f.get('ageConfirmed');
+  payload.smsConsent=!!f.get('smsConsent');
+  if(!payload.ageConfirmed&&!payload.parentConsent){authBusy=false;
+   $('#authMsg').textContent='Tick "I am 18+" — or parent/guardian consent if under 18.';return;}
   if(authTab==='seller'){payload.storeName=f.get('storeName');payload.city=f.get('city');
    payload.tagline=f.get('tagline')||undefined;payload.bio=f.get('bio')||undefined;}}
  $('#authSubmit').disabled=true;
@@ -342,20 +396,23 @@ function applyTheme(){document.documentElement.classList.toggle('dark',theme==='
  document.documentElement.classList.toggle('light',theme!=='dark');
  var b=$('#themeBtn');if(b)b.textContent=theme==='dark'?'☀️':'🌙';}
 var lang=localStorage.getItem('shopdrop.lang')||'en';
-var I18N={ar:{shop:'المتجر',sellers:'البائعون',sell:'بيع',orders:'طلباتي',admin:'الإدارة',legal:'قانوني',account:'الحساب',
- signin:'تسجيل الدخول',cart:'السلة',hero:'سوق حقيقي: المشترون يتسوقون والبائعون يفتحون متجرهم.',
- buyer:'🛒 التسجيل كمشتري',seller:'🏪 التسجيل كبائع',checkout:'إتمام الشراء',place:'تأكيد الطلب'}};
+var I18N={ar:{shop:'المتجر',sellers:'البائعون',sell:'بيع',studio:'استوديو البائع',orders:'طلباتي',admin:'الإدارة',legal:'قانوني',account:'الحساب',
+ hero:'سوق حقيقي: المشترون يتسوقون والبائعون يفتحون متجرهم.',
+ buyer:'🛒 التسجيل كمشتري',seller:'🏪 التسجيل كبائع'},
+ hi:{shop:'दुकान',sellers:'विक्रेता',sell:'बेचें',studio:'सेलर स्टूडियो',orders:'मेरे ऑर्डर',admin:'एडमिन',legal:'कानूनी',account:'खाता',
+ hero:'भारत का हस्तनिर्मित बाज़ार: खरीदार खरीदें, कारीगर अपना स्टोर खोलें। COD · UPI · GST बिल।',
+ buyer:'🛒 खरीदार के रूप में जुड़ें',seller:'🏪 विक्रेता के रूप में जुड़ें'}};
 function applyLang(){document.documentElement.lang=lang;
  document.documentElement.dir=(window.ShopDropCore?ShopDropCore.dirFor(lang):(lang==='ar'?'rtl':'ltr'));
- var b=$('#langBtn');if(b)b.textContent=lang==='ar'?'English':'العربية';
- if(lang==='ar'){var t=I18N.ar;var nav=document.querySelectorAll('nav a');
-  [t.shop,t.sellers,t.sell,t.orders,t.admin,t.legal,t.account].forEach(function(x,i){if(nav[i])nav[i].textContent=x;});
+ var b=$('#langBtn');if(b)b.textContent=lang==='en'?'हिन्दी':lang==='hi'?'العربية':'English';
+ if(I18N[lang]){var t=I18N[lang];var nav=document.querySelectorAll('nav a');
+  [t.shop,t.sellers,t.sell,t.studio,t.orders,t.admin,t.legal,t.account].forEach(function(x,i){if(nav[i])nav[i].textContent=x;});
   var sub=document.querySelector('.sub');if(sub)sub.textContent=t.hero;
   document.querySelectorAll('[data-auth-tab="buyer"]').forEach(function(x){x.textContent=t.buyer;});
   document.querySelectorAll('[data-auth-tab="seller"]').forEach(function(x){x.textContent=t.seller;});}}
 var tb=$('#themeBtn');if(tb)tb.onclick=function(){theme=theme==='dark'?'light':'dark';
  localStorage.setItem('shopdrop.theme',theme);applyTheme();};
-var lb=$('#langBtn');if(lb)lb.onclick=function(){lang=lang==='ar'?'en':'ar';
+var lb=$('#langBtn');if(lb)lb.onclick=function(){lang=lang==='en'?'hi':lang==='hi'?'ar':'en';
  localStorage.setItem('shopdrop.lang',lang);applyLang();route();};
 applyTheme();applyLang();
 /* CAPTCHA hook: widget only loads if server configures a provider */
@@ -373,5 +430,12 @@ if(slowData())banner('Slow data mode — lighter loading, longer timeouts.');
 /* stale catalogue first paint on slow data, then refresh */
 try{var cached=JSON.parse(localStorage.getItem('shopdrop.catalogCache')||'null');
  if(cached){state.products=cached.products||[];state.vendors=cached.vendors||[];}}catch(e){}
+var botBtn=$('#botBtn');if(botBtn)botBtn.onclick=function(){$('#botBox').hidden=!$('#botBox').hidden;};
+var botForm=$('#botForm');if(botForm)botForm.onsubmit=function(e){e.preventDefault();
+ var q=new FormData(e.target).get('q');e.target.reset();
+ $('#botLog').innerHTML+='<p><b>You:</b> '+esc(q)+'</p>';
+ api('/api/chatbot',{method:'POST',body:{message:q}}).then(function(r){
+  $('#botLog').innerHTML+='<p><b>Bot:</b> '+esc(r.json.reply)+'</p><p class="hint">'+esc(r.json.disclaimer)+'</p>';})
+ .catch(function(){$('#botLog').innerHTML+='<p>Bot offline — use WhatsApp for a human.</p>';});};
 counts();refreshMe().then(refresh);retryPending();retryUploads();syncCartFromServer();
 })();

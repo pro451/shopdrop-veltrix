@@ -6,8 +6,8 @@ const test=require('node:test'),assert=require('node:assert'),crypto=require('cr
 const seed=require('./fixtures.js'),S=require('../store.js'),srv=require('../server.js');
 test('app ships EMPTY — no seed/demo data',()=>{const data=require('../data.js');assert.equal(data.products.length,0);assert.equal(data.vendors.length,0);assert.equal(data.orders.length,0);assert.deepEqual(data.coupons,{});});
 test('cart coupon shipping totals',()=>{const t=S.cartTotals([{productId:'p1',qty:3}],seed.products,seed.coupons.SHOP10);
- assert.equal(t.subtotal,147);assert.equal(t.discount,14.7);assert.equal(t.total,147.3);});
-test('free shipping over 200',()=>{assert.equal(S.cartTotals([{productId:'p23',qty:1}],seed.products,null).shipping,0);});
+ assert.equal(t.subtotal,147);assert.equal(t.discount,14.7);assert.equal(t.total,181.3);}); // India shipping 49
+test('free shipping over ₹999 India',()=>{assert.equal(S.cartTotals([{productId:'p23',qty:4}],seed.products,null).shipping,0);});
 test('commission payout',()=>{const c=S.commissionFor({items:[{price:100,qty:2}]},{commission:10});assert.equal(c.commission,20);assert.equal(c.payout,180);});
 test('filter search category sort',()=>{assert.ok(S.filterProducts(seed.products,{search:'earbuds'}).length===1);
  assert.ok(S.filterProducts(seed.products,{category:'Grocery'}).every(p=>p.category==='Grocery'));});

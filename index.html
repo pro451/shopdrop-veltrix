@@ -1,15 +1,15 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
 <title>Shop Drop — Multi-vendor marketplace | Veltrix Solutions</title>
 <meta name="description" content="Shop Drop by Veltrix Solutions: real multi-vendor marketplace. Buyers shop, sellers open a store after approval, admin is invite-only.">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=31"></head><body>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=32"></head><body>
 <header><a class="logo" href="#/"><span class="mark">S</span> Shop&nbsp;Drop</a>
-<nav><a href="#/">Shop</a><a href="#/vendors">Sellers</a><a href="#/sell">Sell</a><a href="#/orders">My orders</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a><a href="#/account">Account</a><button id="installBtn" class="ghost" hidden>Install app</button></nav>
+<nav><a href="#/">Shop</a><a href="#/vendors">Sellers</a><a href="#/sell">Sell</a><a href="#/studio">Seller Studio</a><a href="#/orders">My orders</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a><a href="#/account">Account</a><button id="installBtn" class="ghost" hidden>Install app</button></nav>
 <div class="row"><button id="themeBtn" class="ghost" aria-label="Dark mode">🌙</button><button id="langBtn" class="ghost" aria-label="Language">العربية</button><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
-<section class="hero"><div><p class="eyebrow">SHOP DROP · QATAR · BY VELTRIX SOLUTIONS</p><h1>One drop.<br>Every shop.</h1>
+<section class="hero"><div><p class="eyebrow">SHOP DROP · INDIA HANDMADE & ARTISAN · BY VELTRIX SOLUTIONS</p><h1>One drop.<br>Every shop.</h1>
 <p class="sub">A real marketplace: buyers shop, sellers open their own store. New here? Pick your side — buyer and seller signup are separate.</p>
 <div class="row"><button class="primary big" data-auth-tab="buyer">🛒 Sign up as Buyer</button><button class="accent big" data-auth-tab="seller">🏪 Sign up as Seller</button></div>
-<div class="searchbar"><input id="search" placeholder="Search real products…"><select id="category"><option>All</option><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option><option>Beauty</option><option>Sports</option><option>Other</option></select><select id="sort"><option value="">Newest</option><option value="low">Price ↑</option><option value="high">Price ↓</option><option value="rating">Top rated</option></select></div>
-<p class="hint">Cash on delivery · prices set by sellers · 🔒 admin accounts are invite-only, created by Veltrix — never public signup</p></div>
+<div class="searchbar"><input id="search" placeholder="Search real products…"><select id="category"><option>All</option><option>Handmade</option><option>Artisan</option><option>Textiles & Weaving</option><option>Jewellery</option><option>Pottery & Ceramics</option><option>Woodwork</option><option>Paintings & Art</option><option>Metalwork</option><option>Leather Goods</option><option>Home Decor</option><option>Vintage</option><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option><option>Beauty</option><option>Sports</option><option>Other</option></select><select id="sort"><option value="">Newest</option><option value="low">Price ↑</option><option value="high">Price ↓</option><option value="rating">Top rated</option></select></div>
+<p class="hint">COD · UPI · Razorpay · GST invoice · prices GST-inclusive, set by sellers · 🔒 admin accounts are invite-only, created by Veltrix — never public signup</p></div>
 <div class="hero-card"><h3>Live marketplace</h3><div class="kpis"><div><b id="kProducts">0</b><span>products</span></div><div><b id="kVendors">0</b><span>sellers</span></div><div><b id="kOrders">0</b><span>orders</span></div></div><p id="heroNote">Loading the real catalogue…</p><a class="primary btn" href="#/sell">Open your store</a></div></section>
 <main id="view"><section class="card empty"><span class="big-emoji">✏️</span><h2>Loading…</h2></section></main>
 <aside id="drawer" class="drawer" aria-hidden="true"><button class="close" id="drawerClose">×</button><div id="drawerBody"></div></aside>
@@ -26,6 +26,9 @@
 <label>Email<input required type="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>
 <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
 <label data-field="name" class="check"><input type="checkbox" name="hideEmail" checked> Hide my email from other users</label>
+<label data-field="name" class="check"><input type="checkbox" name="ageConfirmed"> I am 18 or older</label>
+<label data-field="name" class="check"><input type="checkbox" name="parentConsent"> Under 18: my parent/guardian consents to this account</label>
+<label data-field="name" class="check"><input type="checkbox" name="smsConsent"> Send me SMS order/OTP messages (reply STOP to opt out)</label>
 <label data-field="name">Phone (optional)<input name="phone" maxlength="20" autocomplete="tel"></label>
 <label>Password<input required type="password" name="password" minlength="10" maxlength="128" autocomplete="current-password"><span class="hint">Min 10 characters — not only spaces.</span></label>
 <div id="captchaBox"></div>
@@ -35,5 +38,8 @@
 </div></div>
 <a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text=Hi%20Shop%20Drop%2C%20I%20need%20help">WhatsApp us</a>
 <footer><b>Shop Drop</b> by Hanshik Raj Nagula, Founder of Veltrix Solutions · Real marketplace — catalogue added by approved sellers. <a href="#/legal">Privacy · Terms · Returns</a></footer>
-<script src="data.js?v=31"></script><script src="store.js?v=31"></script><script src="core.js?v=31"></script><script src="app.js?v=31"></script>
+<script src="data.js?v=32"></script><script src="store.js?v=32"></script><script src="core.js?v=32"></script><script src="app.js?v=32"></script>
+<div id="chatbot"><button id="botBtn" class="ghost">💬 Help bot</button>
+<div id="botBox" hidden><p class="hint">Bot disclaimer: automated replies are guidance only — no promise on refunds, prices or delivery dates. A human confirms orders and money. No face recognition is used.</p>
+<div id="botLog"></div><form id="botForm"><input name="q" placeholder="Ask about COD, UPI, returns…" maxlength="200"><button class="primary">Ask</button></form></div></div>
 </body></html>

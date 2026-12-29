@@ -105,3 +105,18 @@ Legend: ✅ implemented · 🔌 connect-required provider key (honest 503 until 
   fixed window) when MONGODB_URI set; in-memory fallback otherwise.
 - CAPTCHA hook: `CAPTCHA_PROVIDER=turnstile|hcaptcha` + `CAPTCHA_SECRET` +
   `CAPTCHA_SITE_KEY`, fail-closed when configured, widget loads from /api/config.
+
+## Legal audit (2026-12-29 reel) ✅
+Privacy page + data export + delete; no secret keys in frontend (tested);
+SMS consent required + STOP opt-out + rate limits; RLS-style ownership on
+orders/cart/invoice/KYC; kids: parent consent, sellers 18+; system/self-host
+fonts only (no Google Fonts); user monthly spending cap server-enforced;
+no face recognition, camera/mic disabled; chatbot disclaimer, no promises.
+
+## Etsy-India commercial (2026-12-29) ✅
+Seller Studio (#/studio, distinct navy UI) vs Buyer Marketplace (crayon);
+INR ₹ GST-inclusive; GST invoice CGST/SGST intra-state, IGST inter-state;
+India states + 6-digit PIN; UPI/Razorpay (connect-required keys server-side)
++ COD; Hindi/English/Arabic toggle; artisan/handmade categories;
+shipping ₹49/seller free ≥₹999; seller KYC/GST optional, PAN/bank masked;
+fees transparent: commission % + 18% GST on commission, ₹1000 example in Studio.

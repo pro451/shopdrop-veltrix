@@ -100,3 +100,12 @@ html.dark .product .thumb{background:#33272e}
 @media(min-width:600px) and (max-width:900px){.hero{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr 1fr}}
 /* huge text / 200% zoom: everything wraps, nothing clipped */
 @media(max-width:860px){.row>*{max-width:100%}}
+
+/* Seller Studio (distinct from buyer marketplace) + chatbot */
+.studio{background:#1d3557;color:#f1faee;border-radius:24px;padding:22px}
+.studio .card{background:#f1faee;color:#1d3557;box-shadow:4px 5px 0 #e63946;border-radius:14px}
+.studio h2{font-family:system-ui,sans-serif;letter-spacing:.02em}
+.buyer-hero{border-top:6px wavy #e76f51}
+#chatbot{position:fixed;left:14px;bottom:14px;z-index:35;max-width:min(340px,92vw)}
+#botBox{background:#fffdf4;border:3px solid #26221c;border-radius:18px;padding:14px;box-shadow:3px 4px 0 #26221c}
+html.dark #botBox{background:#242019;color:#f5edd8}

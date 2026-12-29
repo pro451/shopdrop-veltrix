@@ -21,10 +21,10 @@ let db=null,mongo=null;
    coupons ever. Admin is invite-only / env-seeded by Veltrix (below). */
 const SEED_VENDOR_IDS=['v1','v2','v3'],SEED_ORDER_IDS=['SD-1001'],SEED_REVIEW_IDS=['r1','r2'];
 function freshDb(){return{vendors:[],products:[],orders:[],reviews:[],users:[],audit:[],
- coupons:{},invites:[],meta:{realApp:true,version:'3.1.0'},
+ coupons:{},invites:[],meta:{realApp:true,version:'3.2.0'},
  otps:[],resets:[],carts:{},payments:[],refunds:[],couponUses:[],points:{},payouts:[],ledger:[],
  shipments:[],returns:[],disputes:[],chats:[],messages:[],blocks:[],reports:[],notifications:[],
- devices:[],webhookEvents:[],idempotency:{},referrals:[],revokedSessions:[]};}
+ devices:[],webhookEvents:[],idempotency:{},referrals:[],revokedSessions:[],smsOptOut:[],smsConsents:[]};}
 function normalizeDb(d){const hadRealMeta=!!(d.meta&&d.meta.realApp);const f=freshDb();for(const k of Object.keys(f))if(d[k]==null)d[k]=f[k];
  /* One-time purge of the old demo seed from any existing DB (local/Mongo):
     seed vendors/products/order/reviews/coupons are deleted, real rows kept. */
@@ -34,7 +34,7 @@ function normalizeDb(d){const hadRealMeta=!!(d.meta&&d.meta.realApp);const f=fre
   d.orders=d.orders.filter(x=>!SEED_ORDER_IDS.includes(x.id));
   d.reviews=d.reviews.filter(x=>!SEED_REVIEW_IDS.includes(x.id));
   for(const c of ['SHOP10','FIRST15','FREESHIP'])delete d.coupons[c];
-  d.meta={realApp:true,version:'3.1.0',purgedDemoAt:new Date().toISOString()};}
+  d.meta={realApp:true,version:'3.2.0',purgedDemoAt:new Date().toISOString()};}
  ensureAdminSeed(d);
  d.products.forEach(p=>{if(p.priceMinor==null)p.priceMinor=C.toMinor(p.price);p.deleted=!!p.deleted;
   p.image=p.image||null;p.variants=p.variants||null;});
@@ -107,7 +107,7 @@ function auth(req){const h=req.headers.authorization||'';if(!h.startsWith('Beare
 function requireRole(req,roles){const u=auth(req);return u&&roles.includes(u.role)?u:null;}
 function issueToken(user){return sign({id:user.id,role:user.role,vendorId:user.vendorId,tv:user.tokenVersion||0});}
 function publicUser(u){const v=u.vendorId&&db?db.vendors.find(x=>x.id===u.vendorId):null;
- return{id:u.id,name:u.name,email:u.email,phone:u.phone||null,role:u.role,bio:u.bio||'',
+ return{id:u.id,name:u.name,email:u.email,phone:u.phone||null,role:u.role,bio:u.bio||'',spendingCapMinor:u.spendingCapMinor||null,smsConsent:!!u.smsConsent,
   hideEmail:u.hideEmail!==false,
   accountType:u.role==='vendor'?'seller':u.role==='customer'?'buyer':u.role,
   vendorId:u.vendorId||null,vendorStatus:v?v.status:null,storeName:v?v.name:null};}
@@ -233,11 +233,11 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
  try{
   if(p==='/health'){if(sweep())await persist();
-   return send(res,200,{ok:true,service:'shopdrop',version:'3.1.0',serverTime:iso(),
+   return send(res,200,{ok:true,service:'shopdrop',version:'3.2.0',serverTime:iso(),
     database:mongo?'mongodb':'local-json',persistent:!!mongo,products:db.products.filter(x=>!x.deleted).length,
     vendors:db.vendors.filter(v=>v.status==='approved').length,pendingSellers:db.vendors.filter(v=>v.status==='pending').length,orders:db.orders.length,empty:db.products.filter(x=>!x.deleted).length===0,
     providers:{otp:!!process.env.OTP_PROVIDER,payment:!!process.env.PAYMENT_PROVIDER,courier:!!process.env.COURIER_PROVIDER,
-    captcha:!!process.env.CAPTCHA_PROVIDER}});}
+    captcha:!!process.env.CAPTCHA_PROVIDER,razorpay:!!process.env.RAZORPAY_KEY_ID}});}
   if(p==='/api/config'&&req.method==='GET')return send(res,200,{
    captchaProvider:process.env.CAPTCHA_PROVIDER||null,
    captchaSiteKey:process.env.CAPTCHA_SITE_KEY||null,serverTime:iso()});
@@ -278,6 +278,11 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
     role=inv.role;inv.used=true;inv.usedBy=email;}
    else if(!type&&!wantRole)role='customer'; // default buyer
    else return send(res,400,{error:'choose accountType: buyer or seller'});
+   /* kids: minors need parent/guardian consent; sellers must be adults */
+   if(b.isMinor&&!b.parentConsent)
+    return send(res,400,{error:'Under 18? A parent or guardian must consent to this account.',code:'parent-consent-required'});
+   if(role==='vendor'&&b.isMinor)
+    return send(res,400,{error:'Sellers must be 18+ (KYC/GST). A parent can open the store.',code:'seller-adult-only'});
    const ev=C.validEmail(email);if(!ev.ok)return send(res,400,{error:ev.error,code:ev.code});
    const pv=C.validPassword(b.password);if(!pv.ok)return send(res,400,{error:pv.error,code:pv.code});
    /* enumeration: generic answer, same password-hash work either way —
@@ -293,6 +298,8 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
      rating:null,reviews:0,commission:10,status:'pending',ownerEmail:email,createdAt:now()};}
    const user={id:'u'+crypto.randomUUID(),name:str(b.name,60),email,phone:phone||null,
     bio:C.clampBio(b.bio||''),hideEmail:b.hideEmail!==false,tokenVersion:0,
+    ageConfirmed:!!b.ageConfirmed,parentConsent:!!b.parentConsent,
+    smsConsent:!!b.smsConsent,spendingCapMinor:null,
     role,vendorId:vendor?vendor.id:null,pw:pwHash,failed:0,lockedUntil:0,createdAt:now(),
     referredBy:b.referralCode&&b.referralCode!==email?String(b.referralCode).slice(0,60):null};
    if(vendor){vendor.ownerUserId=user.id;db.vendors.push(vendor);}
@@ -330,6 +337,12 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
   if(p==='/api/auth/otp/request'&&req.method==='POST'){const b=await body(req);
    const dest=C.normalizeEmail(b.email)||C.normalizePhone(b.phone);
    if(!dest)return send(res,400,{error:'email or phone required'});
+   /* SMS consent + rate: phone OTP only with explicit consent, never after STOP */
+   if(b.phone&&!b.email){
+    if((db.smsOptOut||[]).includes(dest))
+     return send(res,403,{error:'This number opted out of SMS (STOP). Use email instead.',code:'sms-opted-out'});
+    if(!b.smsConsent)return send(res,400,{error:'SMS consent required: tick "Send me SMS codes" first.',code:'sms-consent-required'});
+    db.smsConsents=db.smsConsents||[];db.smsConsents.push({dest,at:iso(),source:'otp-request'});}
    const today=db.otps.filter(o=>o.dest===dest&&now()-o.at<864e5);
    if(today.length>=5)return send(res,429,{error:'daily OTP limit reached'});
    if(today.length&&now()-today[today.length-1].at<60000)return send(res,429,{error:'wait before resending OTP'});
@@ -339,6 +352,11 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
    if(!process.env.OTP_PROVIDER&&process.env.ALLOW_DEV_OTP!=='1')
     return send(res,503,{error:'OTP provider connect-required: set OTP_PROVIDER + key',code:'provider-required'});
    return send(res,200,{sent:true,expiresInMin:OTP_MIN,devCode:process.env.ALLOW_DEV_OTP==='1'?code:undefined});}
+  if(p==='/api/sms/optout'&&req.method==='POST'){const b=await body(req);
+   const dest=C.normalizePhone(b.phone);if(!dest)return send(res,400,{error:'phone required'});
+   db.smsOptOut=db.smsOptOut||[];if(!db.smsOptOut.includes(dest))db.smsOptOut.push(dest);
+   audit(dest,'sms-optout','STOP');await persist();
+   return send(res,200,{optedOut:true,message:'SMS stopped for this number.'});}
   if(p==='/api/auth/otp/verify'&&req.method==='POST'){const b=await body(req);
    const dest=C.normalizeEmail(b.email)||C.normalizePhone(b.phone);
    const rec=[...db.otps].reverse().find(o=>o.dest===dest&&!o.used);
@@ -373,6 +391,9 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
    if(b.name!=null)user.name=str(b.name,60);
    if(b.bio!=null)user.bio=C.clampBio(b.bio);
    if(b.hideEmail!=null)user.hideEmail=!!b.hideEmail;
+   if(b.smsConsent!=null)user.smsConsent=!!b.smsConsent;
+   if(b.spendingCapMinor!==undefined)user.spendingCapMinor=b.spendingCapMinor==null?null
+    :Math.floor(num(b.spendingCapMinor,0,1e9)); // spending cap, 0/null = no cap set by user
    if(user.vendorId){const v=db.vendors.find(x=>x.id===user.vendorId);
     if(v){if(b.storeBio!=null)v.bio=C.clampBio(b.storeBio);
      if(b.tagline!=null)v.tagline=optStr(b.tagline,90);}}
@@ -491,8 +512,13 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
     return send(res,400,{error:'cart is empty'});
    const customer=str(b.customer,60),phone=C.normalizePhone(b.phone);
    if(phone.length<7)return send(res,400,{error:'valid phone required'});
-   const area=str(b.area||b.city||'Doha',40);
-   if(!SUPPORTED_AREAS.includes(area))
+   const country=(b.country||b.state||b.pin)?(String(b.country||'IN').toUpperCase()==='QA'?'QA':'IN'):'QA'; // UI sends IN+state+PIN; legacy API = Qatar
+   const area=str(b.area||b.city||b.state||(country==='IN'?'Maharashtra':'Doha'),60);
+   let state=null,pin=null;
+   if(country==='IN'){state=str(b.state||area,60);pin=String(b.pin||b.pincode||'').trim();
+    if(!C.INDIA_STATES.includes(state))return send(res,400,{error:'choose a valid Indian state',states:C.INDIA_STATES});
+    if(!C.validPin(pin))return send(res,400,{error:'enter a valid 6-digit PIN code',code:'bad-pin'});}
+   else if(!SUPPORTED_AREAS.includes(area))
     return send(res,400,{error:'delivery area not supported yet',supported:SUPPORTED_AREAS});
    const address=str(b.address,200);
    const{lines,problems}=validateCart(b.items);
@@ -512,28 +538,39 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
     const who=me?me.id:phone;
     if(db.couponUses.find(u=>u.code===code&&u.who===who))
      return send(res,409,{error:'coupon already used on this account'});}
-   const t=C.totalsMinor(lines,db.products,coupon); // server totals, client total ignored (37)
+   const t=C.totalsMinor(lines,db.products,coupon,now(),
+    country==='IN'?{shipMinor:4900,freeOverMinor:99900}:{}); // India ₹49/seller, free ≥₹999
    if(code&&t.couponReason!=='ok')return send(res,400,{error:t.couponReason});
    // points spend (57) capped, deducted atomically below
    let pointsSpent=0;
    if(b.usePoints&&me){const bal=db.points[me.id]||0;
     pointsSpent=Math.min(Math.floor(num(b.usePoints,0,1e6)),bal,t.totalMinor);}
    const totalMinor=Math.max(0,t.totalMinor-pointsSpent);
+   /* spending cap set by the user (or parent): monthly, server-enforced */
+   if(me){const u=db.users.find(x=>x.id===me.id);
+    if(u&&u.spendingCapMinor){
+     const monthStart=new Date();monthStart.setDate(1);monthStart.setHours(0,0,0,0);
+     const spent=db.orders.filter(o=>o.userId===me.id&&o.createdAt>=monthStart.getTime()&&o.status!=='Cancelled')
+      .reduce((sum,o)=>sum+o.totalMinor,0);
+     if(spent+totalMinor>u.spendingCapMinor)
+      return send(res,409,{error:'Monthly spending cap reached. Raise it in Account if this is really you.',
+       code:'spending-cap',capMinor:u.spendingCapMinor,spentMinor:spent});}}
    // reserve stock atomically (33): validate all, then decrement all
    for(const l of lines){const prod=db.products.find(x=>x.id===l.productId);
     if(prod.stock<l.qty)return send(res,409,{error:'stock ran out',productId:l.productId});}
    for(const l of lines)db.products.find(x=>x.id===l.productId).stock-=l.qty;
-   const payment=b.payment==='Payment link'||b.payment==='card'?'card':'COD';
+   const payment=['card','upi','razorpay'].includes(String(b.payment||'').toLowerCase())
+    ?String(b.payment).toLowerCase():'COD';
    /* paywall bypass: b.paymentStatus/b.paidMinor/b.total from client are ignored;
       only the signed provider webhook can mark an order paid */
    const order={id:'SD-'+crypto.randomInt(10000,99999),userId:me?me.id:null,customer,phone,area,address,
     items:lines,subtotalMinor:t.subtotalMinor,discountMinor:t.discountMinor,
     shippingMinor:t.shippingMinor,shippingByVendor:t.shippingByVendor,totalMinor,
-    total:C.fromMinor(totalMinor),currency:'QAR',coupon:code||null,pointsSpent,
-    pointsEarned:Math.floor(totalMinor/1000),status:payment==='card'?'PaymentPending':'Placed',
-    payment,paymentStatus:payment==='card'?'pending':'cod',paidMinor:0,
+    total:C.fromMinor(totalMinor),currency:country==='IN'?'INR':'QAR',country,state,pin,coupon:code||null,pointsSpent,
+    pointsEarned:Math.floor(totalMinor/1000),status:payment==='COD'?'Placed':'PaymentPending',
+    payment,paymentStatus:payment==='COD'?'cod':'pending',paidMinor:0,
     vendorId:lines[0].vendorId,vendorIds:[...new Set(lines.map(l=>l.vendorId))],
-    reserveExpiresAt:payment==='card'?now()+RESERVE_MIN*60000:null,
+    reserveExpiresAt:payment==='COD'?null:now()+RESERVE_MIN*60000,
     createdAt:now(),created:iso(),version:1,codRefusals:0};
    db.orders.unshift(order);
    if(code)db.couponUses.push({code,who:me?me.id:phone,orderId:order.id,at:now()});
@@ -552,9 +589,10 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
    notify(me?me.id:null,'order:'+order.id,'Order '+order.id+' placed','#/orders');
    await persist();
    return send(res,201,{order:orderView(order),
-    payment:payment==='card'?{status:'pending',provider:process.env.PAYMENT_PROVIDER||'connect-required',
-     note:'Order held '+RESERVE_MIN+' min. Pay via provider checkout; never ship before server confirms payment.'}
-     :{status:'cod'}});}
+    payment:payment==='COD'?{status:'cod'}
+     :{status:'pending',provider:process.env.RAZORPAY_KEY_ID?'razorpay':'connect-required',
+      method:payment,note:'Order held '+RESERVE_MIN+' min. Pay via '+(payment==='upi'?'UPI':'Razorpay')
+       +' checkout; never ship before server confirms payment. Keys stay server-side.'}});}
   if(p==='/api/orders'&&req.method==='GET'){
    if(me&&['admin','support'].includes(me.role))return send(res,200,{orders:db.orders.map(orderView)});
    if(me&&me.role==='vendor')return send(res,200,{orders:db.orders.filter(o=>o.vendorIds?o.vendorIds.includes(me.vendorId):o.vendorId===me.vendorId).map(orderView)});
@@ -699,6 +737,70 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
   if(p==='/api/shipments'&&req.method==='GET'){if(!me)return send(res,401,{error:'login required'});
    const mine=db.orders.filter(o=>me.role==='admin'||o.userId===me.id||(o.vendorIds||[]).includes(me.vendorId)).map(o=>o.id);
    return send(res,200,{shipments:db.shipments.filter(s=>mine.includes(s.orderId))});}
+  /* ---------- India: GST invoice, fees, KYC (Etsy-style commercial) ---------- */
+  if(p.startsWith('/api/orders/')&&p.endsWith('/invoice')&&req.method==='GET'){
+   const o=db.orders.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!o)return send(res,404,{error:'not found'});
+   const isVendor=me&&me.role==='vendor'&&(o.vendorIds||[o.vendorId]).includes(me.vendorId);
+   if(!me||!(me.role==='admin'||o.userId===me.id||isVendor))
+    return send(res,403,{error:'ownership'}); // RLS-style row ownership
+   const vendors=(o.vendorIds||[o.vendorId]).map(vid=>{
+    const v=db.vendors.find(x=>x.id===vid)||{};
+    const gross=o.items.filter(l=>l.vendorId===vid).reduce((sum,l)=>sum+l.priceMinor*l.qty,0);
+    return{vendorId:vid,store:v.name||'Shop Drop seller',state:v.state||null,
+     gstin:v.gstin||null, // GSTIN on a tax invoice is legal, shown to buyer only
+     grossMinor:gross,gst:C.gstBreakdown(gross,18,v.state,o.state),
+     fees:C.feeBreakdown(gross,v.commission==null?10:v.commission)};});
+   return send(res,200,{invoice:{number:'INV-'+o.id,orderId:o.id,issuedAt:iso(),
+    currency:o.currency||'INR',buyer:{name:o.customer,state:o.state||null,pin:o.pin||null},
+    items:o.items,subtotalMinor:o.subtotalMinor,shippingMinor:o.shippingMinor,
+    discountMinor:o.discountMinor,totalMinor:o.totalMinor,payment:o.payment,
+    vendors,note:'GST-inclusive prices. CGST+SGST intra-state, IGST inter-state. '
+     +'Commission + 18% GST on commission shown per seller — no hidden fees.'}});}
+  if(p==='/api/vendors/me/fees'&&req.method==='GET'){
+   const u=requireRole(req,['vendor','admin']);if(!u)return send(res,403,{error:'seller only'});
+   const v=db.vendors.find(x=>x.id===u.vendorId);
+   const gross=db.orders.filter(o=>['Delivered','Completed'].includes(o.status)
+     &&(o.vendorIds||[]).includes(u.vendorId))
+    .reduce((sum,o)=>sum+o.items.filter(l=>l.vendorId===u.vendorId)
+     .reduce((a,l)=>a+l.priceMinor*l.qty,0),0);
+   return send(res,200,{commissionPct:v?v.commission:10,
+    example:C.feeBreakdown(100000,v?v.commission:10), // transparent ₹1000 example
+    deliveredGrossMinor:gross,fees:C.feeBreakdown(gross,v?v.commission:10),
+    note:'You keep gross − commission − 18% GST on commission. COD/UPI/Razorpay, no listing fee.'});}
+  if(p==='/api/vendors/me/kyc'&&req.method==='PATCH'){
+   const u=requireRole(req,['vendor']);if(!u)return send(res,403,{error:'seller only'});
+   const v=db.vendors.find(x=>x.id===u.vendorId);if(!v)return send(res,404,{error:'no store'});
+   const b=await body(req);
+   if(b.gstin!==undefined){const g=String(b.gstin||'').trim().toUpperCase();
+    if(!C.validGstin(g))return send(res,400,{error:'GSTIN format invalid (optional — leave blank if unregistered)'});
+    v.gstin=g||null;}
+   if(b.state!==undefined){if(b.state&&!C.INDIA_STATES.includes(b.state))
+     return send(res,400,{error:'choose a valid Indian state'});v.state=b.state||null;}
+   if(b.pan)v.panMasked=C.maskId(String(b.pan).toUpperCase()); // never store/show full PAN
+   if(b.bankAccount)v.bankMasked=C.maskId(b.bankAccount);
+   if(b.upiId)v.upiIdMasked=C.maskId(b.upiId);
+   v.kycStatus='submitted';audit(u.id,'kyc-submit',v.id);await persist();
+   return send(res,200,{kyc:{status:v.kycStatus,gstin:v.gstin||null,state:v.state||null,
+    panMasked:v.panMasked||null,bankMasked:v.bankMasked||null,upiIdMasked:v.upiIdMasked||null},
+    note:'GST/KYC optional to start selling; needed for tax invoices + payouts above limits.'});}
+  if(p==='/api/me/export'&&req.method==='GET'){ // privacy: download my data
+   if(!me)return send(res,401,{error:'login required'});
+   const user=db.users.find(x=>x.id===me.id);if(!user)return send(res,401,{error:'login required'});
+   return send(res,200,{exportedAt:iso(),user:publicUser(user),
+    orders:db.orders.filter(o=>o.userId===me.id).map(orderView),
+    notifications:db.notifications.filter(n=>n.userId===me.id),
+    cart:db.carts[me.id]||[],points:db.points[me.id]||0});}
+  if(p==='/api/chatbot'&&req.method==='POST'){const b=await body(req);
+   const q=String(b.message||'').toLowerCase();
+   let reply='I can help with orders, delivery areas, COD/UPI and returns. A human confirms anything about money.';
+   if(/refund|money back/.test(q))reply='Returns are inspected first (14 days, photos). I cannot promise a refund — the seller/admin decides after inspection.';
+   else if(/deliver|shipping|pin/.test(q))reply='We deliver across India (state + PIN at checkout) and Qatar areas. Exact date depends on the seller — I cannot guarantee a delivery date.';
+   else if(/price|discount|offer/.test(q))reply='Prices are set by sellers and shown GST-inclusive. I cannot promise extra discounts.';
+   else if(/human|agent|call/.test(q))reply='Use WhatsApp us on this page for a human. I am a bot, not a person.';
+   return send(res,200,{reply,disclaimer:'Bot disclaimer: automated replies are guidance only — '
+    +'no promise on refunds, prices or delivery dates. A human confirms orders and money. '
+    +'No face recognition is used anywhere in Shop Drop.'});}
   /* ---------- vendors ---------- */
   if(p==='/api/vendors'&&req.method==='POST'){ // logged-in buyer applies to sell
    if(!me)return send(res,401,{error:'create a seller account first — seller signup is separate from buyer signup'});
@@ -722,6 +824,7 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
    if(!v)return send(res,404,{error:'not found'});const b=await body(req);
    if(['approved','pending','suspended'].includes(b.status))v.status=b.status;
    if(b.commission!=null)v.commission=num(b.commission,0,50);
+   if(['submitted','verified','rejected','not-started'].includes(b.kycStatus))v.kycStatus=b.kycStatus;
    const ownerId=b.ownerUserId||v.ownerUserId;
    if(ownerId){const user=db.users.find(x=>x.id===ownerId);
     if(user){user.role='vendor';user.vendorId=v.id;

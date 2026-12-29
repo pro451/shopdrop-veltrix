@@ -2,6 +2,28 @@
 /* ShopDrop core rules — shared by browser + server so edge cases behave the same.
    Money is ALWAYS integer minor units (QAR dirhams, 100 = QAR 1). */
 var CURRENCY={QAR:2,USD:2,EUR:2,INR:2,JPY:0,KWD:3};
+var INDIA_STATES=['Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Delhi','Jammu and Kashmir','Ladakh','Puducherry','Chandigarh','Andaman and Nicobar','Dadra and Nagar Haveli and Daman and Diu','Lakshadweep'];
+var ARTISAN_CATEGORIES=['Handmade','Artisan','Textiles & Weaving','Jewellery','Pottery & Ceramics','Woodwork','Paintings & Art','Metalwork','Leather Goods','Home Decor','Vintage','Grocery','Home','Fashion','Electronics','Beauty','Sports','Other'];
+function validPin(pin){return /^[1-9][0-9]{5}$/.test(String(pin||'').trim());}
+function validGstin(g){g=String(g||'').trim().toUpperCase();
+ return !g||/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g);}
+function maskId(v){v=String(v||'');return v.length<=4?'••••':'••••'+v.slice(-4);}
+/* GST invoice math: price is GST-inclusive. Intra-state = CGST+SGST,
+   inter-state = IGST. All integer paise. */
+function gstBreakdown(totalMinor,ratePct,sellerState,buyerState){
+ var rate=(ratePct==null?18:ratePct)/100;
+ var taxable=Math.round(totalMinor/(1+rate));
+ var tax=totalMinor-taxable;
+ var intra=!sellerState||!buyerState||sellerState===buyerState;
+ return{taxableMinor:taxable,taxMinor:tax,ratePct:ratePct==null?18:ratePct,
+  cgstMinor:intra?Math.floor(tax/2):0,sgstMinor:intra?tax-Math.floor(tax/2):0,
+  igstMinor:intra?0:tax,intraState:intra};}
+function feeBreakdown(grossMinor,commissionPct){
+ var commission=Math.floor(grossMinor*(commissionPct==null?10:commissionPct)/100);
+ var gstOnFee=Math.floor(commission*18/100); // GST on marketplace commission
+ return{grossMinor:grossMinor,commissionPct:commissionPct==null?10:commissionPct,
+  commissionMinor:commission,gstOnCommissionMinor:gstOnFee,
+  sellerReceivesMinor:grossMinor-commission-gstOnFee};}
 function toMinor(major,currency){var d=CURRENCY[currency||'QAR'];if(d===undefined)d=2;return Math.round((Number(major)+Number.EPSILON)*Math.pow(10,d));}
 function fromMinor(minor,currency){var d=CURRENCY[currency||'QAR'];if(d===undefined)d=2;return Number(minor)/Math.pow(10,d);}
 function formatMinor(minor,currency){currency=currency||'QAR';var d=CURRENCY[currency];if(d===undefined)d=2;
@@ -38,20 +60,20 @@ function couponDiscountMinor(coupon,subtotalMinor,now){
  d=Math.min(d,subtotalMinor); // total never below zero from discount
  return{discountMinor:d,freeShip:!!coupon.freeShip,reason:'ok'};}
 /* Per-vendor shipping: each seller ships separately */
-function shippingByVendor(items,products,freeOverMinor){
+function shippingByVendor(items,products,freeOverMinor,shipMinor){
  var by={};(items||[]).forEach(function(l){var p=products.find(function(x){return x.id===l.productId;});
   if(p)by[p.vendorId]=(by[p.vendorId]||0)+(p.priceMinor!=null?p.priceMinor:toMinor(p.price))*l.qty;});
  var out={},total=0;
- Object.keys(by).forEach(function(v){var s=by[v]>=(freeOverMinor==null?20000:freeOverMinor)?0:1500;out[v]=s;total+=s;});
+ Object.keys(by).forEach(function(v){var s=by[v]>=(freeOverMinor==null?20000:freeOverMinor)?0:(shipMinor==null?1500:shipMinor);out[v]=s;total+=s;});
  return{byVendor:out,totalMinor:total};}
-function totalsMinor(items,products,coupon,now){
+function totalsMinor(items,products,coupon,now,shipOpts){shipOpts=shipOpts||{};
  var subtotal=0,count=0,lines=[];
  (items||[]).forEach(function(l){var p=products.find(function(x){return x.id===l.productId;});if(!p)return;
   var unit=p.priceMinor!=null?p.priceMinor:toMinor(p.price);
   lines.push({productId:p.id,vendorId:p.vendorId,qty:l.qty,unitMinor:unit,lineMinor:unit*l.qty});
   subtotal+=unit*l.qty;count+=l.qty;});
  var c=couponDiscountMinor(coupon,subtotal,now||Date.now());
- var ship=count?shippingByVendor(items,products):{byVendor:{},totalMinor:0};
+ var ship=count?shippingByVendor(items,products,shipOpts.freeOverMinor,shipOpts.shipMinor):{byVendor:{},totalMinor:0};
  var shipping=c.freeShip?0:ship.totalMinor;
  return{subtotalMinor:subtotal,discountMinor:c.discountMinor,couponReason:c.reason,
   shippingMinor:shipping,shippingByVendor:c.freeShip?{}:ship.byVendor,
@@ -92,6 +114,8 @@ var api={CURRENCY:CURRENCY,toMinor:toMinor,fromMinor:fromMinor,formatMinor:forma
  TRANSITIONS:TRANSITIONS,canTransition:canTransition,couponDiscountMinor:couponDiscountMinor,
  shippingByVendor:shippingByVendor,totalsMinor:totalsMinor,paginate:paginate,truncate:truncate,
  safeImage:safeImage,offAppPaymentFlag:offAppPaymentFlag,graphemes:graphemes,validEmail:validEmail,
- validPassword:validPassword,clampBio:clampBio,dirFor:dirFor,formatDateTime:formatDateTime};
+ validPassword:validPassword,clampBio:clampBio,dirFor:dirFor,formatDateTime:formatDateTime,
+ INDIA_STATES:INDIA_STATES,ARTISAN_CATEGORIES:ARTISAN_CATEGORIES,validPin:validPin,
+ validGstin:validGstin,maskId:maskId,gstBreakdown:gstBreakdown,feeBreakdown:feeBreakdown};
 if(typeof module!=='undefined')module.exports=api;root.ShopDropCore=api;
 })(typeof window!=='undefined'?window:globalThis);
