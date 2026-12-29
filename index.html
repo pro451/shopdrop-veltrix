@@ -1,10 +1,10 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
 <title>Shop Drop — Multi-vendor marketplace | Veltrix Solutions</title>
 <meta name="description" content="Shop Drop by Veltrix Solutions: real multi-vendor marketplace. Buyers shop, sellers open a store after approval, admin is invite-only.">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=3"></head><body>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=31"></head><body>
 <header><a class="logo" href="#/"><span class="mark">S</span> Shop&nbsp;Drop</a>
 <nav><a href="#/">Shop</a><a href="#/vendors">Sellers</a><a href="#/sell">Sell</a><a href="#/orders">My orders</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a><a href="#/account">Account</a><button id="installBtn" class="ghost" hidden>Install app</button></nav>
-<div class="row"><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
+<div class="row"><button id="themeBtn" class="ghost" aria-label="Dark mode">🌙</button><button id="langBtn" class="ghost" aria-label="Language">العربية</button><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
 <section class="hero"><div><p class="eyebrow">SHOP DROP · QATAR · BY VELTRIX SOLUTIONS</p><h1>One drop.<br>Every shop.</h1>
 <p class="sub">A real marketplace: buyers shop, sellers open their own store. New here? Pick your side — buyer and seller signup are separate.</p>
 <div class="row"><button class="primary big" data-auth-tab="buyer">🛒 Sign up as Buyer</button><button class="accent big" data-auth-tab="seller">🏪 Sign up as Seller</button></div>
@@ -18,18 +18,22 @@
 <div class="tabs"><button data-tab="buyer" class="tab">🛒 Buyer signup</button><button data-tab="seller" class="tab">🏪 Seller signup</button><button data-tab="login" class="tab">Log in</button></div>
 <p class="hint" id="authHint"></p>
 <form id="authForm">
-<label data-field="name">Your name<input name="name" maxlength="60" autocomplete="name"></label>
+<label data-field="name">Your name (emoji ok 😀)<input name="name" maxlength="240" autocomplete="name"></label>
 <label data-field="store" hidden>Store name<input name="storeName" maxlength="60"></label>
 <label data-field="store" hidden>City<input name="city" maxlength="40" placeholder="Doha"></label>
-<label data-field="store" hidden>Store tagline<input name="tagline" maxlength="90" placeholder="What do you sell?"></label>
-<label>Email<input required type="email" name="email" autocomplete="email"></label>
+<label data-field="store" hidden>Store tagline<input name="tagline" maxlength="360" placeholder="What do you sell?"></label>
+<label data-field="store" hidden>Store bio (max 5000 chars)<textarea name="bio" maxlength="5000" rows="3" placeholder="Tell buyers about your store…"></textarea><span class="hint" id="bioCount">0 / 5000</span></label>
+<label>Email<input required type="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>
+<label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+<label data-field="name" class="check"><input type="checkbox" name="hideEmail" checked> Hide my email from other users</label>
 <label data-field="name">Phone (optional)<input name="phone" maxlength="20" autocomplete="tel"></label>
-<label>Password<input required type="password" name="password" minlength="10" autocomplete="current-password"></label>
+<label>Password<input required type="password" name="password" minlength="10" maxlength="128" autocomplete="current-password"><span class="hint">Min 10 characters — not only spaces.</span></label>
+<div id="captchaBox"></div>
 <button class="primary wide" id="authSubmit">Create buyer account</button>
 <p class="hint" id="authMsg"></p></form>
 <p class="hint">🔒 Admin / support accounts cannot be created here. Invite-only, created by Veltrix Solutions for the store owner.</p>
 </div></div>
 <a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text=Hi%20Shop%20Drop%2C%20I%20need%20help">WhatsApp us</a>
 <footer><b>Shop Drop</b> by Hanshik Raj Nagula, Founder of Veltrix Solutions · Real marketplace — catalogue added by approved sellers. <a href="#/legal">Privacy · Terms · Returns</a></footer>
-<script src="data.js?v=3"></script><script src="store.js?v=3"></script><script src="core.js?v=3"></script><script src="app.js?v=3"></script>
+<script src="data.js?v=31"></script><script src="store.js?v=31"></script><script src="core.js?v=31"></script><script src="app.js?v=31"></script>
 </body></html>

@@ -67,18 +67,31 @@ function paginate(list,opts){opts=opts||{};var limit=Math.min(Math.max(opts.limi
   if(idx>=0)start=idx+1;}
  var page=sorted.slice(start,start+limit);
  return{items:page,nextCursor:start+limit<sorted.length?page[page.length-1].id:null,total:sorted.length};}
-function truncate(s,max){s=String(s||'');return s.length>(max||60)?s.slice(0,(max||60)-1)+'…':s;}
+function graphemes(s){s=String(s||'');try{return Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(s),x=>x.segment);}catch(e){return Array.from(s);}}
+function truncate(s,max){var g=graphemes(s);max=max||60;return g.length>max?g.slice(0,max-1).join('')+'…':String(s||'');}
+function validEmail(e){e=normalizeEmail(e);if(!e)return{ok:false,error:'email is required',code:'email-required'};
+ if(e.length>254||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))return{ok:false,error:'enter a valid email address',code:'bad-email'};return{ok:true,email:e};}
+function validPassword(pw){if(typeof pw!=='string'||pw.length<10)return{ok:false,error:'password min 10 chars'};
+ if(!pw.trim())return{ok:false,error:'password cannot be only spaces',code:'space-password'};
+ if(pw.length>128)return{ok:false,error:'password too long (max 128)'};return{ok:true};}
+function clampBio(b){return graphemes(String(b||'').trim()).slice(0,5000).join('');}
+function dirFor(lang){return /^(ar|he|fa|ur)(-|$)/i.test(String(lang||''))?'rtl':'ltr';}
+function formatDateTime(iso,locale,timeZone){var d=new Date(iso);if(isNaN(d))return'';
+ try{return new Intl.DateTimeFormat(locale||undefined,{dateStyle:'medium',timeStyle:'short',timeZone:timeZone||undefined}).format(d);}
+ catch(e){return d.toISOString();}}
 function safeImage(name,size,type){ // upload guard: type + size, caller compresses
  var ok=['image/jpeg','image/png','image/webp','image/svg+xml'];
  if(type&&!ok.includes(type))return{ok:false,error:'only JPG/PNG/WebP/SVG images'};
  if(size&&size>5*1024*1024)return{ok:false,error:'image over 5MB — compress first'};
- if(name&&/\.(exe|sh|php|html?|js)$/i.test(name))return{ok:false,error:'unsafe file type'};
+ if(name&&/\.(exe|sh|php|html?|js|map)$/i.test(name))return{ok:false,error:'unsafe file type'};
+ if(size&&size>5*1024*1024)return{ok:false,error:'image over 5MB'};
  return{ok:true};}
 function offAppPaymentFlag(text){return /\b(bank transfer|wire|western union|crypto|bitcoin|pay outside|whatsapp.*pay|gift card)\b/i.test(String(text||''));}
 var api={CURRENCY:CURRENCY,toMinor:toMinor,fromMinor:fromMinor,formatMinor:formatMinor,
  normalizeEmail:normalizeEmail,normalizePhone:normalizePhone,validQty:validQty,mergeCarts:mergeCarts,
  TRANSITIONS:TRANSITIONS,canTransition:canTransition,couponDiscountMinor:couponDiscountMinor,
  shippingByVendor:shippingByVendor,totalsMinor:totalsMinor,paginate:paginate,truncate:truncate,
- safeImage:safeImage,offAppPaymentFlag:offAppPaymentFlag};
+ safeImage:safeImage,offAppPaymentFlag:offAppPaymentFlag,graphemes:graphemes,validEmail:validEmail,
+ validPassword:validPassword,clampBio:clampBio,dirFor:dirFor,formatDateTime:formatDateTime};
 if(typeof module!=='undefined')module.exports=api;root.ShopDropCore=api;
 })(typeof window!=='undefined'?window:globalThis);

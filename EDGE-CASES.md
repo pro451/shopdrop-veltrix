@@ -68,3 +68,40 @@ Legend: ✅ implemented · 🔌 connect-required provider key (honest 503 until 
   instance. Multi-instance production needs Mongo transactions / per-document collections.
 - No seed/demo data: marketplace starts empty; approved sellers add real products. Buyer/seller signup separate; admin invite-only/env-seeded by Veltrix.
 - No system is 100% unhackable; this is defence in depth + Aegis scan evidence.
+
+## 19 app stress tests (2026-12-29 reel) ✅
+1 back at checkout: draft saved, back closes drawer, confirmation replaces payment form ·
+2 emoji username (grapheme-safe) · 3 bio 5000 chars kept, display truncated ·
+4 airplane upload: product queue + idempotent retry, no duplicate ·
+5 rotate landscape CSS · 6 huge text wrap/minmax · 7 dark mode (system + toggle) ·
+8 signup twice: client guard + concurrent duplicate 409 generic ·
+9 blank email clear error · 10 space-only password rejected ·
+11 fold/tiny screens 420px · 12 deny permissions graceful ·
+13 hide email default, public vendor view strips ownerEmail ·
+14 quit onboarding: draft saved (never password), resume ·
+15 timezone: Intl local time, server UTC · 16 Arabic RTL toggle + dir ·
+17 slow data: timeout/retry-GET/stale catalogue cache ·
+18 delete then signup same email, old token dead ·
+19 two phones: shared server cart, per-session logout
+
+## 10 security attacks (2026-12-29 reel) ✅
+1 mass signup honeypot + burst cap + register rate limit ·
+2 enumeration: login/reset/register generic, equal hash work ·
+3 public DB/storage: static allowlist, Vercel public/ output only, Pages exclude ·
+4 role=admin invite-only + profile mass-assignment ignored ·
+5 paywall: client paid/total ignored, webhook-only paid, no ship unpaid ·
+6 reset reuse single-use + all sessions/links killed ·
+7 2GB upload 413 on declared + real size · 8 source maps never served ·
+9 old API key/session: rotated webhook secret + tokenVersion + revoked sid ·
+10 rate limit 429+Retry-After, shared Mongo counter across instances
+
+## Audit gaps (2026-12-29)
+- server.js not in Vercel static output (`scripts/build-public.js` → `public/`
+  allowlist); GitHub Pages `_config.yml` excludes server/tests/config.
+  Repo source itself is public on GitHub — no secrets in code, env only.
+- Security headers on Vercel static via `vercel.json` + Node handler.
+- Registration duplicate answer generic (`signup-unavailable`).
+- Rate limits shared via Mongo `rate_limits` collection (atomic $inc,
+  fixed window) when MONGODB_URI set; in-memory fallback otherwise.
+- CAPTCHA hook: `CAPTCHA_PROVIDER=turnstile|hcaptcha` + `CAPTCHA_SECRET` +
+  `CAPTCHA_SITE_KEY`, fail-closed when configured, widget loads from /api/config.

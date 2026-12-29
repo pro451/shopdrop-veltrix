@@ -60,3 +60,43 @@ form{display:grid;gap:12px}label{display:grid;gap:6px;font-weight:800}
 .banner{position:fixed;bottom:12px;left:12px;right:12px;background:#26221c;color:#fff7e0;padding:13px 17px;
  border:3px solid #ffd23f;border-radius:18px;z-index:99;font-weight:700}
 @media(max-width:860px){nav{display:none}.hero,.two{grid-template-columns:1fr}header{padding:10px 14px}.hero,main{padding-left:16px;padding-right:16px}}
+
+/* ---- 19 stress tests: dark, RTL, rotate, fold, huge text ---- */
+:root{color-scheme:light dark}
+.hp{position:absolute!important;left:-9999px;width:1px;height:1px;overflow:hidden}
+.check{display:flex!important;grid-template-columns:none;align-items:center;gap:8px}
+.check input{flex:none;min-width:0;width:20px;height:20px}
+body{overflow-x:hidden;overflow-wrap:anywhere}
+img{max-width:100%}
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr))}
+table{display:block;overflow-x:auto}
+button,.btn{white-space:normal;text-align:center;min-height:44px}
+input,select,textarea{min-width:0;max-width:100%;font-size:max(16px,1em)}
+.drawer{width:min(440px,100vw);padding-bottom:env(safe-area-inset-bottom)}
+.modal-card{width:min(460px,96vw)}
+.hero h1{overflow-wrap:anywhere}
+[dir="rtl"] body,[dir="rtl"]{text-align:right}
+[dir="rtl"] .drawer{right:auto;left:0;border-left:none;border-right:4px solid #26221c;transform:translateX(-105%)}
+[dir="rtl"] .drawer.open{transform:none}
+[dir="rtl"] .whatsapp{right:auto;left:18px}
+[dir="rtl"] .close{float:left}
+html.dark body{background:#171512;color:#f5edd8;background-image:radial-gradient(#3a3325 1.2px,transparent 1.3px)}
+html.dark header,html.dark .hero-card,html.dark .card,html.dark .drawer,html.dark .modal-card,
+html.dark button,html.dark .btn,html.dark .ghost,html.dark input,html.dark select,html.dark textarea{background:#242019;color:#f5edd8;border-color:#f5edd8;box-shadow:2px 3px 0 #000}
+html.dark .logo,html.dark nav a{color:#f5edd8}
+html.dark .sub,html.dark .muted,html.dark .hint,html.dark footer{color:#cfc4a6}
+html.dark .primary{background:#147d70;color:#eafffb}html.dark .accent{background:#b84a6b;color:#fff0f4}
+html.dark .kpis div{background:#2e2820;color:#f5edd8}
+html.dark .product .thumb{background:#33272e}
+@media(prefers-color-scheme:dark){html:not(.light) body{background:#171512;color:#f5edd8}}
+/* rotate / landscape phones: compact hero, drawer full-height scroll */
+@media(orientation:landscape) and (max-height:500px){
+ .hero{grid-template-columns:1fr 1fr;padding-top:16px}h1{font-size:40px}
+ .modal-card{max-height:96dvh}.drawer{width:min(520px,100vw)}header{position:static}}
+/* foldables + tiny screens (~344px cover screen, split-screen) */
+@media(max-width:420px){header{flex-wrap:wrap;gap:8px;padding:8px 10px}.logo{font-size:19px}
+ .hero,main{padding-left:10px;padding-right:10px}.big{font-size:15px;padding:12px}
+ .kpis{grid-template-columns:1fr 1fr 1fr}.searchbar>*{flex:1 1 100%}.two{grid-template-columns:1fr}}
+@media(min-width:600px) and (max-width:900px){.hero{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr 1fr}}
+/* huge text / 200% zoom: everything wraps, nothing clipped */
+@media(max-width:860px){.row>*{max-width:100%}}

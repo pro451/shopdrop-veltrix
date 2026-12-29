@@ -1,0 +1,14 @@
+# GitHub Pages: never publish server/test/config files as web pages.
+# (Repo source is public on GitHub itself; this stops Pages serving them.)
+exclude:
+  - server.js
+  - scripts-load-test.js
+  - scripts
+  - tests
+  - package.json
+  - vercel.json
+  - EDGE-CASES.md
+  - SECURITY.md
+  - README.md
+  - data
+  - "*.png"

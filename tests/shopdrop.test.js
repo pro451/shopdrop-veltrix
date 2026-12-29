@@ -20,7 +20,7 @@ test('token tamper rejected',()=>{const t=srv.sign({id:'u1',role:'customer'});
 /* HTTP pentest against real handler */
 const http=require('http');
 let base,server;
-test.before(async()=>{srv._setDb({meta:{realApp:true},coupons:structuredClone(seed.coupons),vendors:structuredClone(seed.vendors),products:structuredClone(seed.products),orders:structuredClone(seed.orders),reviews:[],users:[],audit:[]});
+test.before(async()=>{srv._setDb({meta:{realApp:true},coupons:structuredClone(seed.coupons),vendors:structuredClone(seed.vendors),products:structuredClone(seed.products),orders:structuredClone(seed.orders),reviews:[],users:[{id:'u1',role:'customer',email:'u1@x.test'},{id:'u-v',role:'vendor',vendorId:'v2',email:'v@x.test'},{id:'u-a',role:'admin',email:'a@x.test'}],audit:[]});
  server=http.createServer(srv.handler);await new Promise(r=>server.listen(0,r));base='http://127.0.0.1:'+server.address().port;});
 test.after(()=>server.close());
 async function call(method,path,body,headers){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json','X-ShopDrop-CSRF':'1',...(headers||{})},body:body?JSON.stringify(body):undefined});

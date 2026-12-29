@@ -19,14 +19,20 @@ function banner(msg){var d=document.getElementById('netBanner');
  d.textContent=msg;d.hidden=!msg;if(msg)setTimeout(function(){d.hidden=true;},6000);}
 function idemKey(){var k=localStorage.getItem('shopdrop.idem');
  if(!k){k='ck-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);localStorage.setItem('shopdrop.idem',k);}return k;}
+function slowData(){var c=navigator.connection||{};
+ return !!(c.saveData||/2g/.test(c.effectiveType||''));}
 function api(path,opts){opts=opts||{};var ctrl=new AbortController();
- var timer=setTimeout(function(){ctrl.abort();},12000);
+ var timer=setTimeout(function(){ctrl.abort();},slowData()?30000:12000);
  return fetch(API_BASE+path,{method:opts.method||'GET',signal:ctrl.signal,
   headers:Object.assign({'Content-Type':'application/json','X-ShopDrop-CSRF':'1',
-   'Idempotency-Key':idemKey(),'Authorization':'Bearer '+(localStorage.getItem('shopdrop.token')||'')},opts.headers||{}),
+   'Idempotency-Key':opts.idem||idemKey(),'Authorization':'Bearer '+(localStorage.getItem('shopdrop.token')||'')},opts.headers||{}),
   body:opts.body?JSON.stringify(opts.body):undefined})
   .then(function(r){clearTimeout(timer);return r.json().then(function(j){return{status:r.status,json:j};});})
-  .catch(function(e){clearTimeout(timer);throw e;});}
+  .catch(function(e){clearTimeout(timer);
+   if(!opts.method&&!opts._retried){opts._retried=true;return api(path,opts);} // slow data: retry GET once
+   throw e;});}
+function fmtDate(iso){try{return new Intl.DateTimeFormat(lang==='ar'?'ar-QA':undefined,
+ {dateStyle:'medium',timeStyle:'short'}).format(new Date(iso));}catch(e){return iso||'';}}
 window.ShopDropAPI=api;
 function vendor(id){return state.vendors.find(function(v){return v.id===id;})||{name:'Shop Drop seller'};}
 function counts(){$('#cartCount').textContent=state.cart.reduce(function(s,l){return s+l.qty;},0);
@@ -39,7 +45,8 @@ function counts(){$('#cartCount').textContent=state.cart.reduce(function(s,l){re
   :state.products.length?state.products.length+' real products from '+state.vendors.length+' approved sellers.'
   :'The marketplace just opened — no products yet. Be the first seller, or check back soon.';}
 function refresh(){return api('/api/products?limit=100').then(function(r){
-  if(r.status===200){state.products=r.json.products||[];state.vendors=r.json.vendors||[];state.apiError=null;}
+  if(r.status===200){state.products=r.json.products||[];state.vendors=r.json.vendors||[];state.apiError=null;
+   try{localStorage.setItem('shopdrop.catalogCache',JSON.stringify({products:state.products,vendors:state.vendors}));}catch(e){}}
   else state.apiError=r.json.error||'server error';
   state.loaded=true;counts();route();
  }).catch(function(){state.apiError='offline';state.loaded=true;counts();route();});}
@@ -64,7 +71,7 @@ function renderVendors(){
  if(!state.vendors.length){$('#view').innerHTML='<section class="card empty"><span class="big-emoji">🌱</span><h2>No sellers yet</h2><p>Approved seller stores will appear here. Want to sell on Shop Drop?</p><button class="accent big" data-auth-tab="seller">🏪 Sign up as Seller</button></section>';return;}
  $('#view').innerHTML='<h2>Sellers</h2><div class="grid">'+state.vendors.map(function(v){
   var ps=state.products.filter(function(p){return p.vendorId===v.id;});
-  return '<article class="card"><span class="tag approved">approved seller</span><h3>'+esc(v.name)+'</h3><p>'+esc(v.tagline||'')+'</p><p class="muted">'+esc(v.city||'')+' · '+ps.length+' products</p><button class="primary" data-vendor-shop="'+v.id+'">Shop this seller</button></article>';}).join('')+'</div>';}
+  return '<article class="card"><span class="tag approved">approved seller</span><h3>'+esc(v.name)+'</h3><p>'+esc(v.tagline||'')+'</p>'+(v.bio?'<p class="muted">'+esc(v.bio.slice(0,280))+(v.bio.length>280?'…':'')+'</p>':'')+(v.contactEmail?'<p class="muted">'+esc(v.contactEmail)+'</p>':'')+'<p class="muted">'+esc(v.city||'')+' · '+ps.length+' products</p><button class="primary" data-vendor-shop="'+v.id+'">Shop this seller</button></article>';}).join('')+'</div>';}
 function renderSell(){var u=state.user;
  if(!u){$('#view').innerHTML='<section class="card empty"><span class="big-emoji">🏪</span><h2>Sell on Shop Drop</h2><p>Seller signup is separate from buyer signup. Create a seller account, admin approves your store, then you add real products.</p><button class="accent big" data-auth-tab="seller">🏪 Sign up as Seller</button> <button class="ghost big" data-auth-tab="login">Already a seller? Log in</button></section>';return;}
  if(u.role==='customer'){$('#view').innerHTML='<section class="card"><h2>Open your store</h2><p class="muted">You have a buyer account. Apply to sell — your store stays <b>pending</b> until admin approves it.</p><form id="applyForm"><label>Store name<input required name="storeName" maxlength="60"></label><label>City<input required name="city" maxlength="40"></label><label>Tagline<input name="tagline" maxlength="90"></label><button class="accent">Apply to sell</button><p class="hint" id="applyMsg"></p></form></section>';
@@ -80,14 +87,20 @@ function renderSell(){var u=state.user;
   $('#view').innerHTML='<div class="two"><section class="card"><h2>Add a real product</h2><p class="muted">Store: <b>'+esc(u.storeName||'Admin')+'</b> · approved ✅</p><form id="productForm"><label>Product name<input required name="name" maxlength="70"></label><label>Category<select name="category"><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option><option>Beauty</option><option>Sports</option><option>Other</option></select></label><label>Price QAR<input required type="number" min="1" max="100000" step="0.01" name="price"></label><label>Stock<input required type="number" min="0" max="100000" name="stock" value="10"></label><label>Emoji / icon<input name="emoji" maxlength="4" placeholder="🛍️"></label><label>Description<textarea name="desc" maxlength="500"></textarea></label><button class="primary">Publish product</button><p class="hint" id="prodMsg"></p></form></section>'+
   '<section class="card"><h2>Your products ('+mine.length+')</h2>'+(mine.length?mine.map(function(p){return '<div class="line"><span>'+esc(p.emoji||'🛍️')+' <b>'+esc(p.name)+'</b><br><span class="muted">'+S.money(p.price)+' · '+p.stock+' in stock</span></span><button data-del-product="'+p.id+'">Remove</button></div>';}).join(''):'<p class="muted">No products yet — add your first real product on the left. It appears in the shop instantly.</p>')+'</section></div>';
   $('#productForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
-   api('/api/products',{method:'POST',body:{name:f.get('name'),category:f.get('category'),price:+f.get('price'),stock:+f.get('stock'),emoji:f.get('emoji')||undefined,desc:f.get('desc')||undefined}})
+   var payload={name:f.get('name'),category:f.get('category'),price:+f.get('price'),stock:+f.get('stock'),
+    emoji:f.get('emoji')||undefined,desc:f.get('desc')||undefined,
+    idempotencyKey:'prod-'+Date.now()+'-'+Math.random().toString(36).slice(2,10)};
+   if(!navigator.onLine){queueUpload(payload);
+    $('#prodMsg').textContent='Airplane/offline — product queued, uploads automatically when back online.';return;}
+   api('/api/products',{method:'POST',body:payload,idem:payload.idempotencyKey})
    .then(function(r){if(r.status<300){banner('Product live: '+r.json.product.name);refresh();}
     else $('#prodMsg').textContent=r.json.error;})
-   .catch(function(){$('#prodMsg').textContent='Offline — try again.';});};return;}
+   .catch(function(){queueUpload(payload);
+    $('#prodMsg').textContent='Connection lost — product queued, retries automatically. No duplicate.';});};return;}
  $('#view').innerHTML='<section class="card empty"><h2>Sell on Shop Drop</h2><p>Log in with a seller account to manage your store.</p></section>';}
 function orderTable(orders,admin){if(!orders.length)return '<p class="muted">No orders yet.</p>';
  return '<table><tr><th>Order</th><th>Status</th><th>Payment</th><th>Total</th>'+(admin?'<th>Actions</th>':'')+'</tr>'+
- orders.map(function(o){return '<tr><td><b>'+esc(o.id)+'</b><br><span class="muted">'+esc(o.customer||'')+'</span></td><td>'+esc(o.status)+'</td><td>'+esc(o.payment)+'</td><td>'+S.money(o.total)+'</td>'+(admin?'<td><button data-advance="'+o.id+'" data-status="'+esc(o.status)+'">Advance</button></td>':'')+'</tr>';}).join('')+'</table>';}
+ orders.map(function(o){return '<tr><td><b>'+esc(o.id)+'</b><br><span class="muted">'+esc(o.customer||'')+(o.created?' · '+esc(fmtDate(o.created)):'')+'</span></td><td>'+esc(o.status)+'</td><td>'+esc(o.payment)+'</td><td>'+S.money(o.total)+'</td>'+(admin?'<td><button data-advance="'+o.id+'" data-status="'+esc(o.status)+'">Advance</button></td>':'')+'</tr>';}).join('')+'</table>';}
 function renderOrders(){var u=state.user;
  if(!u){$('#view').innerHTML='<section class="card empty"><span class="big-emoji">📦</span><h2>My orders</h2><p>Log in to see your orders, or track with order ID + phone after checkout.</p><button class="primary big" data-auth-tab="login">Log in</button></section>';return;}
  $('#view').innerHTML='<section class="card"><h2>'+(u.role==='vendor'?'Store orders':'My orders')+'</h2><p class="muted">Loading…</p></section>';
@@ -122,25 +135,73 @@ function renderAccount(){var u=state.user;
  $('#view').innerHTML='<section class="card"><h2>'+esc(u.name)+'</h2><p><span class="tag">'+esc(u.accountType||u.role)+'</span> '+esc(u.email)+(u.storeName?' · Store: <b>'+esc(u.storeName)+'</b> ('+esc(u.vendorStatus||'')+')':'')+'</p><p class="muted">Points, notifications and messages load from the server. Reviews need a delivered order. Pay only inside Shop Drop.</p><div class="row"><button class="primary" id="notifBtn">My notifications</button><button id="logoutBtn">Log out</button></div><div id="accountOut"></div></section>';
  $('#logoutBtn').onclick=function(){api('/api/auth/logout',{method:'POST',body:{}}).catch(function(){});
   localStorage.removeItem('shopdrop.token');state.user=null;save();counts();route();};
+ $('#accountOut').insertAdjacentHTML('beforebegin',
+  '<div class="row"><button id="permBtn">Enable notifications</button></div>'+
+  '<form id="profileForm"><label>Bio (max 5000 chars)<textarea name="bio" maxlength="5000" rows="3">'+esc(u.bio||'')+'</textarea></label>'+
+  '<label class="check"><input type="checkbox" name="hideEmail"'+(u.hideEmail!==false?' checked':'')+'> Hide my email from other users</label>'+
+  '<button class="primary">Save profile</button><p class="hint" id="profileMsg"></p></form>'+
+  '<hr><button id="deleteBtn" class="accent">Delete my account</button>'+
+  '<p class="hint">Finish open orders/payouts first. After deletion you can sign up again with the same email.</p>');
+ $('#profileForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
+  api('/api/me',{method:'PATCH',body:{bio:f.get('bio'),hideEmail:!!f.get('hideEmail')}})
+  .then(function(r){$('#profileMsg').textContent=r.status<300?'Saved.':r.json.error;
+   if(r.status<300){state.user=r.json.user;save();}});};
+ $('#permBtn').onclick=function(){
+  if(!('Notification' in window)){banner('Notifications not supported here — in-app notifications still work.');return;}
+  Notification.requestPermission().then(function(p){
+   banner(p==='granted'?'Notifications on.':'Notifications denied — no problem, in-app notifications still work.');})
+  .catch(function(){banner('Notification permission unavailable — in-app notifications still work.');});};
+ $('#deleteBtn').onclick=function(){if(!confirm('Delete your account? This cannot be undone.'))return;
+  api('/api/me',{method:'DELETE'}).then(function(r){
+   if(r.status<300){localStorage.removeItem('shopdrop.token');state.user=null;state.cart=[];save();
+    banner('Account deleted. You can sign up again with the same email.');counts();route();}
+   else banner(r.json.error);});};
  $('#notifBtn').onclick=function(){api('/api/notifications').then(function(r){
-  $('#accountOut').innerHTML=r.status===200?(r.json.notifications.map(function(n){return '<p>'+esc(n.title)+' <a href="'+esc(n.link)+'">Open</a></p>';}).join('')||'<p>No notifications.</p>'):'<p>Sign in again.</p>';});};}
+  $('#accountOut').innerHTML=r.status===200?(r.json.notifications.map(function(n){return '<p>'+esc(n.title)+' <span class="muted">'+esc(fmtDate(n.at))+'</span> <a href="'+esc(n.link)+'">Open</a></p>';}).join('')||'<p>No notifications.</p>'):'<p>Sign in again.</p>';});};}
+var cartSyncTimer=null;
+function syncCartToServer(){if(!localStorage.getItem('shopdrop.token'))return;
+ clearTimeout(cartSyncTimer);cartSyncTimer=setTimeout(function(){
+  api('/api/cart',{method:'POST',body:{items:state.cart}}).catch(function(){});},400);}
+function syncCartFromServer(){if(!localStorage.getItem('shopdrop.token'))return;
+ api('/api/cart').then(function(r){if(r.status!==200)return;
+  var server=r.json.items||[];
+  var merged=window.ShopDropCore?ShopDropCore.mergeCarts(state.cart,server):server;
+  state.cart=server.length?server:merged;save();counts();}).catch(function(){});}
+document.addEventListener('visibilitychange',function(){
+ if(!document.hidden){syncCartFromServer();retryUploads();}});
+window.addEventListener('focus',syncCartFromServer);
 function route(){var h=location.hash||'#/';
  if(h.startsWith('#/vendors'))renderVendors();else if(h.startsWith('#/sell'))renderSell();
  else if(h.startsWith('#/orders'))renderOrders();else if(h.startsWith('#/admin'))renderAdmin();
  else if(h.startsWith('#/legal'))renderLegal();else if(h.startsWith('#/account'))renderAccount();
  else renderShop();counts();}
-function openDrawer(html){$('#drawerBody').innerHTML=html;$('#drawer').classList.add('open');}
+function openDrawer(html){$('#drawerBody').innerHTML=html;$('#drawer').classList.add('open');
+ $('#drawer').setAttribute('aria-hidden','false');
+ if(!history.state||!history.state.drawer)history.pushState({drawer:true},'');}
+function closeDrawer(){$('#drawer').classList.remove('open');$('#drawer').setAttribute('aria-hidden','true');}
+window.addEventListener('popstate',function(){
+ if(!$('#authModal').hidden){$('#authModal').hidden=true;return;} // back quits onboarding, draft kept
+ if($('#drawer').classList.contains('open')){saveCheckoutDraft();closeDrawer();route();}});
 function renderCart(){var t=S.cartTotals(state.cart,state.products,state.coupon);
  var lines=state.cart.map(function(l){var p=state.products.find(function(x){return x.id===l.productId;});
   return p?'<div class="line"><span>'+esc(p.emoji||'🛍️')+' <b>'+esc(p.name)+'</b><br><span class="muted">'+S.money(p.price)+' × '+l.qty+'</span></span><span><button data-dec="'+p.id+'">−</button> <button data-inc="'+p.id+'">+</button></span></div>':'';}).join('')||'<p>Cart is empty. Add real products from the shop.</p>';
  openDrawer('<h2>Your cart</h2>'+lines+'<form id="couponForm"><label>Coupon (if the store gave you one)<input name="code"></label><button>Apply</button></form>'+
  '<div class="line"><span>Subtotal</span><b>'+S.money(t.subtotal)+'</b></div><div class="line"><span>Shipping (est.)</span><b>'+S.money(t.shipping)+'</b></div><div class="line"><span>Total (server confirms)</span><b>'+S.money(t.total)+'</b></div>'+
  '<h3>Checkout</h3><form id="checkoutForm"><label>Name<input required name="customer" maxlength="60" value="'+esc(state.user?state.user.name:'')+'"></label><label>Phone / WhatsApp<input required name="phone" maxlength="20"></label><label>Area<select name="area"><option>Doha</option><option>Lusail</option><option>Al Wakrah</option><option>Al Rayyan</option><option>Al Khor</option><option>Umm Salal</option><option>Mesaieed</option><option>Al Daayen</option></select></label><label>Address<textarea required name="address" maxlength="200"></textarea></label><label>Payment<select name="payment"><option>COD — Cash on Delivery</option><option>Payment link (card)</option></select></label><button class="primary wide">Place order</button><p class="muted">Totals are recalculated on the server. Never enter card details on this page.</p></form>');
+ var draft=load('checkoutDraft',{});
+ ['customer','phone','address'].forEach(function(k){var el=document.querySelector('#checkoutForm [name="'+k+'"]');
+  if(el&&draft[k]&&!el.value)el.value=draft[k];});
+ document.querySelectorAll('#checkoutForm input,#checkoutForm textarea').forEach(function(el){
+  el.addEventListener('input',saveCheckoutDraft);});
  $('#couponForm').onsubmit=function(e){e.preventDefault();
   var code=new FormData(e.target).get('code').trim().toUpperCase();
   state.coupon=code?{code:code,pct:0,min:0}:null;banner(code?'Coupon '+code+' will be checked by the server at checkout':'');};
  $('#checkoutForm').onsubmit=checkout;}
-function checkout(e){e.preventDefault();if(!state.cart.length)return;
+function saveCheckoutDraft(){var f=document.getElementById('checkoutForm');if(!f)return;
+ var d={};['customer','phone','address'].forEach(function(k){var el=f.querySelector('[name="'+k+'"]');
+  if(el)d[k]=el.value;});localStorage.setItem('shopdrop.checkoutDraft',JSON.stringify(d));}
+var checkoutBusy=false;
+function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)return;checkoutBusy=true;
  var f=new FormData(e.target);var btn=e.target.querySelector('button.primary');
  if(btn){btn.disabled=true;btn.textContent='Placing order…';}
  var payload={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),area:f.get('area'),
@@ -148,14 +209,16 @@ function checkout(e){e.preventDefault();if(!state.cart.length)return;
   coupon:state.coupon?state.coupon.code:undefined,
   items:state.cart,idempotencyKey:idemKey()};
  localStorage.setItem('shopdrop.pendingOrder',JSON.stringify(payload));
- api('/api/orders',{method:'POST',body:payload}).then(function(r){
-  if(btn)btn.disabled=false;
+ api('/api/orders',{method:'POST',body:payload,idem:payload.idempotencyKey}).then(function(r){
+  checkoutBusy=false;if(btn)btn.disabled=false;
   if(r.status<300){localStorage.removeItem('shopdrop.pendingOrder');localStorage.removeItem('shopdrop.idem');
-   state.cart=[];state.coupon=null;save();counts();
+   localStorage.removeItem('shopdrop.checkoutDraft');
+   history.replaceState({confirmed:r.json.order.id},''); // back shows confirmation, not payment form
+   state.cart=[];state.coupon=null;save();syncCartToServer();counts();
    openDrawer('<h2>Order placed 🎉</h2><p>Order <b>'+esc(r.json.order.id)+'</b> · '+S.money(r.json.order.total)+' · '+esc(r.json.order.payment)+'</p><p>Track it under My orders.</p><a class="primary btn" href="#/orders">My orders</a>');
    refresh();}
   else banner(r.json.error||'Checkout failed — cart kept.');})
- .catch(function(){if(btn)btn.disabled=false;
+ .catch(function(){checkoutBusy=false;if(btn)btn.disabled=false;
   banner('Offline or slow network — order queued, retries with the same key. No double charge.');});}
 function renderWishlist(){var list=state.products.filter(function(p){return state.wishlist.includes(p.id);});
  openDrawer('<h2>Wishlist</h2>'+(list.map(function(p){return '<div class="line"><span>'+esc(p.emoji||'🛍️')+' <b>'+esc(p.name)+'</b></span><button data-add="'+p.id+'">Add</button></div>';}).join('')||'<p>Nothing saved yet.</p>'));}
@@ -178,7 +241,9 @@ function setAuthTab(tab){authTab=tab;
  document.querySelectorAll('[data-field="store"]').forEach(function(el){el.hidden=tab!=='seller';});
  var f=$('#authForm');f.name.required=tab!=='login';
  if(f.storeName)f.storeName.required=tab==='seller';if(f.city)f.city.required=tab==='seller';}
-function openAuth(tab){setAuthTab(tab||'buyer');$('#authModal').hidden=false;}
+function openAuth(tab){var d=load('authDraft',null);
+ setAuthTab(tab||(d&&d.tab)||'buyer');restoreAuthDraft();$('#authModal').hidden=false;
+ if(!history.state||!history.state.auth)history.pushState({auth:true},'');}
 function refreshMe(){if(!localStorage.getItem('shopdrop.token'))return Promise.resolve();
  return api('/api/me').then(function(r){if(r.status===200){state.user=r.json.user;save();counts();}
   else{state.user=null;localStorage.removeItem('shopdrop.token');save();counts();}}).catch(function(){});}
@@ -187,13 +252,13 @@ document.addEventListener('click',function(e){
  var t=e.target.closest('[data-tab]');if(t){setAuthTab(t.dataset.tab);return;}
  var b=e.target.closest('button');if(!b)return;
  if(b.dataset.add){var l=state.cart.find(function(x){return x.productId===b.dataset.add;});
-  l?l.qty++:state.cart.push({productId:b.dataset.add,qty:1});save();counts();renderCart();}
+  l?l.qty++:state.cart.push({productId:b.dataset.add,qty:1});save();syncCartToServer();counts();renderCart();}
  if(b.dataset.wish){var i=state.wishlist.indexOf(b.dataset.wish);
   i>=0?state.wishlist.splice(i,1):state.wishlist.push(b.dataset.wish);save();route();}
  if(b.dataset.view)renderProduct(b.dataset.view);
- if(b.dataset.inc){state.cart.find(function(x){return x.productId===b.dataset.inc;}).qty++;save();counts();renderCart();}
+ if(b.dataset.inc){state.cart.find(function(x){return x.productId===b.dataset.inc;}).qty++;save();syncCartToServer();counts();renderCart();}
  if(b.dataset.dec){var l2=state.cart.find(function(x){return x.productId===b.dataset.dec;});l2.qty--;
-  if(l2.qty<1)state.cart=state.cart.filter(function(x){return x!==l2;});save();counts();renderCart();}
+  if(l2.qty<1)state.cart=state.cart.filter(function(x){return x!==l2;});save();syncCartToServer();counts();renderCart();}
  if(b.dataset.vendorShop){var vid=b.dataset.vendorShop;location.hash='#/';
   var list=state.products.filter(function(p){return p.vendorId===vid;});
   $('#view').innerHTML='<h2>'+esc(vendor(vid).name)+'</h2>'+(list.length?'<div class="grid">'+list.map(productCard).join('')+'</div>':'<section class="card empty"><h3>No products yet</h3><p>This seller has not added products yet.</p></section>');}
@@ -208,30 +273,60 @@ document.addEventListener('click',function(e){
   api('/api/orders/'+b.dataset.advance,{method:'PATCH',body:{status:next}})
   .then(function(r){banner(r.status<300?'Order '+next:r.json.error);route();});}
 });
-$('#authForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
- var payload={email:f.get('email'),password:f.get('password')};
+var authBusy=false;
+function saveAuthDraft(){var f=new FormData($('#authForm'));var d={tab:authTab};
+ ['name','storeName','city','tagline','bio','email','phone'].forEach(function(k){d[k]=f.get(k)||'';});
+ localStorage.setItem('shopdrop.authDraft',JSON.stringify(d));}
+function restoreAuthDraft(){var d=load('authDraft',null);if(!d)return;
+ var form=$('#authForm');['name','storeName','city','tagline','bio','email','phone'].forEach(function(k){
+  if(form[k]&&d[k])form[k].value=d[k];});}
+$('#authForm').addEventListener('input',function(){saveAuthDraft();
+ var bio=document.querySelector('[name="bio"]'),bc=$('#bioCount');
+ if(bio&&bc)bc.textContent=bio.value.length+' / 5000';});
+$('#authForm').onsubmit=function(e){e.preventDefault();if(authBusy)return;
+ var f=new FormData(e.target);
+ var email=String(f.get('email')||'').trim();
+ if(!email){$('#authMsg').textContent='Email is required — it cannot be blank.';return;}
+ if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){$('#authMsg').textContent='Enter a valid email address.';return;}
+ var pw=String(f.get('password')||'');
+ if(pw.length<10){$('#authMsg').textContent='Password min 10 characters.';return;}
+ if(!pw.trim()){$('#authMsg').textContent='Password cannot be only spaces.';return;}
+ authBusy=true;
+ var payload={email:email,password:pw,website:f.get('website')||undefined,
+  captchaToken:(document.querySelector('[name="cf-turnstile-response"],[name="h-captcha-response"]')||{}).value||undefined};
  var path='/api/auth/login';
  if(authTab!=='login'){path='/api/auth/register';payload.accountType=authTab;
   payload.name=f.get('name');payload.phone=f.get('phone')||undefined;
-  if(authTab==='seller'){payload.storeName=f.get('storeName');payload.city=f.get('city');payload.tagline=f.get('tagline')||undefined;}}
+  payload.hideEmail=!!f.get('hideEmail');
+  if(authTab==='seller'){payload.storeName=f.get('storeName');payload.city=f.get('city');
+   payload.tagline=f.get('tagline')||undefined;payload.bio=f.get('bio')||undefined;}}
  $('#authSubmit').disabled=true;
- api(path,{method:'POST',body:payload}).then(function(r){$('#authSubmit').disabled=false;
+ api(path,{method:'POST',body:payload}).then(function(r){authBusy=false;$('#authSubmit').disabled=false;
   if(r.status<300&&r.json.token){localStorage.setItem('shopdrop.token',r.json.token);
-   state.user=r.json.user;save();$('#authModal').hidden=true;counts();
+   state.user=r.json.user;save();localStorage.removeItem('shopdrop.authDraft');$('#authModal').hidden=true;counts();syncCartFromServer();
    banner(r.json.message||('Welcome, '+state.user.name+' ('+(state.user.accountType||state.user.role)+')'));
    location.hash=state.user.role==='admin'?'#/admin':state.user.role==='vendor'?'#/sell':'#/';
    refresh();}
   else $('#authMsg').textContent=r.json.error||'Failed — check details.';})
- .catch(function(){$('#authSubmit').disabled=false;$('#authMsg').textContent='Offline — try again when connected.';});};
+ .catch(function(){authBusy=false;$('#authSubmit').disabled=false;$('#authMsg').textContent='Offline — draft saved, finish signup when connected.';});};
 $('#cartBtn').onclick=renderCart;$('#wishBtn').onclick=renderWishlist;
-$('#drawerClose').onclick=function(){$('#drawer').classList.remove('open');};
+$('#drawerClose').onclick=function(){saveCheckoutDraft();closeDrawer();};
 $('#authBtn').onclick=function(){if(state.user)location.hash='#/account';else openAuth('login');};
-$('#authClose').onclick=function(){$('#authModal').hidden=true;};
+$('#authClose').onclick=function(){saveAuthDraft();$('#authModal').hidden=true;banner('Signup draft saved — resume anytime.');};
 ['search','category','sort'].forEach(function(id){document.getElementById(id).addEventListener('input',function(){
  if(location.hash&&location.hash!=='#/')location.hash='#/';renderShop();});});
 window.addEventListener('hashchange',route);
 window.addEventListener('offline',function(){banner('No internet — cart saved on this device.');});
-window.addEventListener('online',function(){banner('Back online');refresh();retryPending();});
+window.addEventListener('online',function(){banner('Back online');refresh();retryPending();retryUploads();syncCartFromServer();});
+function queueUpload(payload){var q=load('uploadQueue',[]);q.push(payload);
+ localStorage.setItem('shopdrop.uploadQueue',JSON.stringify(q));}
+function retryUploads(){var q=load('uploadQueue',[]);if(!q.length||!navigator.onLine)return;
+ var item=q[0];
+ api('/api/products',{method:'POST',body:item,idem:item.idempotencyKey}).then(function(r){
+  if(r.status<300||r.status===400||r.status===403){q.shift();
+   localStorage.setItem('shopdrop.uploadQueue',JSON.stringify(q));
+   if(r.status<300)banner('Queued product uploaded: '+r.json.product.name);
+   refresh();retryUploads();}}).catch(function(){});}
 function retryPending(){var raw=localStorage.getItem('shopdrop.pendingOrder');if(!raw)return;
  api('/api/orders',{method:'POST',body:JSON.parse(raw)}).then(function(r){
   if(r.status<300){localStorage.removeItem('shopdrop.pendingOrder');localStorage.removeItem('shopdrop.idem');
@@ -240,5 +335,43 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 var deferredInstall=null;
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferredInstall=e;
  var b=document.getElementById('installBtn');if(b){b.hidden=false;b.onclick=function(){deferredInstall.prompt();};}});
-counts();refreshMe().then(refresh);retryPending();
+/* dark mode + Arabic RTL, persisted; respects system first */
+var theme=localStorage.getItem('shopdrop.theme')||
+ (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+function applyTheme(){document.documentElement.classList.toggle('dark',theme==='dark');
+ document.documentElement.classList.toggle('light',theme!=='dark');
+ var b=$('#themeBtn');if(b)b.textContent=theme==='dark'?'☀️':'🌙';}
+var lang=localStorage.getItem('shopdrop.lang')||'en';
+var I18N={ar:{shop:'المتجر',sellers:'البائعون',sell:'بيع',orders:'طلباتي',admin:'الإدارة',legal:'قانوني',account:'الحساب',
+ signin:'تسجيل الدخول',cart:'السلة',hero:'سوق حقيقي: المشترون يتسوقون والبائعون يفتحون متجرهم.',
+ buyer:'🛒 التسجيل كمشتري',seller:'🏪 التسجيل كبائع',checkout:'إتمام الشراء',place:'تأكيد الطلب'}};
+function applyLang(){document.documentElement.lang=lang;
+ document.documentElement.dir=(window.ShopDropCore?ShopDropCore.dirFor(lang):(lang==='ar'?'rtl':'ltr'));
+ var b=$('#langBtn');if(b)b.textContent=lang==='ar'?'English':'العربية';
+ if(lang==='ar'){var t=I18N.ar;var nav=document.querySelectorAll('nav a');
+  [t.shop,t.sellers,t.sell,t.orders,t.admin,t.legal,t.account].forEach(function(x,i){if(nav[i])nav[i].textContent=x;});
+  var sub=document.querySelector('.sub');if(sub)sub.textContent=t.hero;
+  document.querySelectorAll('[data-auth-tab="buyer"]').forEach(function(x){x.textContent=t.buyer;});
+  document.querySelectorAll('[data-auth-tab="seller"]').forEach(function(x){x.textContent=t.seller;});}}
+var tb=$('#themeBtn');if(tb)tb.onclick=function(){theme=theme==='dark'?'light':'dark';
+ localStorage.setItem('shopdrop.theme',theme);applyTheme();};
+var lb=$('#langBtn');if(lb)lb.onclick=function(){lang=lang==='ar'?'en':'ar';
+ localStorage.setItem('shopdrop.lang',lang);applyLang();route();};
+applyTheme();applyLang();
+/* CAPTCHA hook: widget only loads if server configures a provider */
+api('/api/config').then(function(r){var c=r.json||{};
+ if(!c.captchaProvider||!c.captchaSiteKey)return;
+ var box=$('#captchaBox');if(!box)return;
+ var d=document.createElement('div');
+ d.className=c.captchaProvider==='hcaptcha'?'h-captcha':'cf-turnstile';
+ d.setAttribute('data-sitekey',c.captchaSiteKey);box.appendChild(d);
+ var sc=document.createElement('script');sc.async=true;sc.defer=true;
+ sc.src=c.captchaProvider==='hcaptcha'?'https://js.hcaptcha.com/1/api.js'
+  :'https://challenges.cloudflare.com/turnstile/v0/api.js';
+ document.head.appendChild(sc);}).catch(function(){});
+if(slowData())banner('Slow data mode — lighter loading, longer timeouts.');
+/* stale catalogue first paint on slow data, then refresh */
+try{var cached=JSON.parse(localStorage.getItem('shopdrop.catalogCache')||'null');
+ if(cached){state.products=cached.products||[];state.vendors=cached.vendors||[];}}catch(e){}
+counts();refreshMe().then(refresh);retryPending();retryUploads();syncCartFromServer();
 })();

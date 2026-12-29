@@ -9,7 +9,7 @@ const seed=require('./fixtures.js'),C=require('../core.js'),srv=require('../serv
 let base,server;
 test.before(async()=>{srv._setDb({meta:{realApp:true},coupons:structuredClone(seed.coupons),vendors:structuredClone(seed.vendors),
  products:structuredClone(seed.products),orders:structuredClone(seed.orders),
- reviews:[],users:[],audit:[]});
+ reviews:[],users:[{id:'u-a',role:'admin',email:'a@x.test'},{id:'u-v',role:'vendor',vendorId:'v1',email:'v@x.test'},{id:'x',role:'admin',email:'x@x.test'},{id:'u-other',role:'customer',name:'Other',email:'o@x.test'}],audit:[]});
  server=http.createServer(srv.handler);await new Promise(r=>server.listen(0,r));
  base='http://127.0.0.1:'+server.address().port;});
 test.after(()=>server.close());
@@ -134,6 +134,10 @@ test('network/PWA files + chat/reviews/notifications/security (71-100)',async()=
  const app=fs.readFileSync(__dirname+'/../app.js','utf8');
  assert.ok(app.includes('serviceWorker'));assert.ok(app.includes('pendingOrder'));
  assert.ok(app.includes('Idempotency-Key'));
+ // old session died at password reset (tokenVersion) — re-login fresh
+ const dbUser=srv._getDb().users.find(u=>u.id===userId);dbUser.lockedUntil=0;dbUser.failed=0;
+ let li=await call('POST','/api/auth/login',{email:'a@test.com',password:'new-password-123'});
+ assert.equal(li.status,200);userToken=li.json.token;
  // chat block + off-app flag
  const other=srv.sign({id:'u-other',role:'customer',name:'Other'});
  let r=await call('POST','/api/chat',{toUserId:userId,text:'pay outside by bank transfer'},
