@@ -102,8 +102,8 @@ function formatDateTime(iso,locale,timeZone){var d=new Date(iso);if(isNaN(d))ret
  try{return new Intl.DateTimeFormat(locale||undefined,{dateStyle:'medium',timeStyle:'short',timeZone:timeZone||undefined}).format(d);}
  catch(e){return d.toISOString();}}
 function safeImage(name,size,type){ // upload guard: type + size, caller compresses
- var ok=['image/jpeg','image/png','image/webp','image/svg+xml'];
- if(type&&!ok.includes(type))return{ok:false,error:'only JPG/PNG/WebP/SVG images'};
+ var ok=['image/jpeg','image/png','image/webp'];
+ if(type&&!ok.includes(type))return{ok:false,error:'only JPG/PNG/WebP images (SVG can carry scripts)'};
  if(size&&size>5*1024*1024)return{ok:false,error:'image over 5MB — compress first'};
  if(name&&/\.(exe|sh|php|html?|js|map)$/i.test(name))return{ok:false,error:'unsafe file type'};
  if(size&&size>5*1024*1024)return{ok:false,error:'image over 5MB'};

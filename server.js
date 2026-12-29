@@ -455,12 +455,17 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
    if(!vendor)return send(res,400,{error:'bad vendor'});
    if(vendor.status!=='approved')
     return send(res,403,{error:'seller store is '+vendor.status+' — admin approval required before adding products',code:'seller-not-approved'});
+   if(typeof b.image==='string'){ // Hindi-risk upload: string image must pass same guard, never bypass
+    if(b.image.length>350000)return send(res,413,{error:'image too large'});
+    if(/[\s\"'<>]/.test(b.image)||!/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/.test(b.image))
+     return send(res,400,{error:'image must be an https URL or small data image'});
+    b.image={url:b.image};}
    if(b.image){const chk=C.safeImage(b.image.name,b.image.size,b.image.type);
     if(!chk.ok)return send(res,400,{error:chk.error});
     /* 2GB upload lie: declared size can lie — measure the real payload */
     const url=String(b.image.url||'');
     if(url.length>350000)return send(res,413,{error:'image too large — compress to under 256KB for upload'});
-    if(url&&!/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/.test(url))
+    if(url&&(/[\s\"'<>]/.test(url)||!/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/.test(url)))
      return send(res,400,{error:'image must be an https URL or small data image'});}
    const priceMinor=b.priceMinor!=null?Math.floor(num(b.priceMinor,1,1e9)):C.toMinor(num(b.price,1,100000));
    const prod={id:'p'+crypto.randomUUID().slice(0,8),name:C.truncate(str(b.name,120),70),

@@ -35,3 +35,6 @@ price tampering, webhook forgery, token tamper, NoSQL injection.
 - Backups: Atlas continuous backup or daily export + restore drill.
 - Rotate secrets if leaked; least-privilege Mongo user; 2FA on GitHub/Vercel/Clerk.
 - Keep dependencies updated; review audit log weekly; incident contact on WhatsApp.
+
+## 14 Hindi security risks (2026-12-29, tests/hindi-security.test.js)
+Admin route 401/403 all endpoints; IDOR order/invoice/cancel + seller product ownership; no keys in frontend/config; negative/zero/huge price+qty rejected; fake payment client flags ignored + forged webhook rejected; coupon admin-only, single-use per account, pct 0-90; admin signup/mass-assignment blocked; OTP wrong/reused fail; chatbot prompt-injection never promises/refunds/reveals; XSS escape+CSP; upload SVG/HTML/data-uri/huge/quote-breakout URLs rejected (SVG removed from allowed types, string-image bypass closed); .env/server/tests/maps not served; SQL/NoSQL/prototype injection fail safe; scrypt password hashing + brute lockout. 80/80 tests.
