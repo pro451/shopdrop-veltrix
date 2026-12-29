@@ -16,7 +16,7 @@ const ALLOWED_ORIGINS=(process.env.ALLOWED_ORIGINS||'https://pro451.github.io,ht
 const DB_FILE=process.env.DATA_FILE||path.join(ROOT,'data','db.json');
 const SUPPORTED_AREAS=['Doha','Lusail','Al Wakrah','Al Rayyan','Al Khor','Umm Salal','Mesaieed','Al Daayen'];
 const RETURN_DAYS=14,RESERVE_MIN=15,OTP_MIN=5,RESET_MIN=30,SELLER_SILENT_HOURS=48;
-let db=null,mongo=null;
+let db=null,mongo=null,mongoReady=null;
 /* REAL APP: empty marketplace. No seed/demo catalogue, vendors, orders or
    coupons ever. Admin is invite-only / env-seeded by Veltrix (below). */
 const SEED_VENDOR_IDS=['v1','v2','v3'],SEED_ORDER_IDS=['SD-1001'],SEED_REVIEW_IDS=['r1','r2'];
@@ -154,7 +154,7 @@ function orderView(o){return{...o,total:C.fromMinor(o.totalMinor)};}
 function productView(p){const v=db.vendors.find(x=>x.id===p.vendorId);
  return{...p,price:C.fromMinor(p.priceMinor),vendorName:v?v.name:'Shop Drop',
   vendorSuspended:!!(v&&v.status==='suspended'),image:p.image||'placeholder'};}
-async function handler(req,res){headers(req,res);loadDb();
+async function handler(req,res){headers(req,res);if(!mongoReady)mongoReady=initMongo().then(ok=>{if(!ok)mongoReady=null;});await mongoReady;loadDb();
  const url=new URL(req.url,'http://x'),p=url.pathname,q=Object.fromEntries(url.searchParams);
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
  try{
