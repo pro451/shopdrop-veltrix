@@ -49,7 +49,7 @@ async function initMongo(){if(!process.env.MONGODB_URI)return false;
   await c.connect();mongo=c.db(process.env.MONGODB_DB||'shopdrop');
   const doc=await mongo.collection('state').findOne({_id:'main'});
   if(doc&&doc.data)db=normalizeDb(doc.data);else{loadDb();await persist();}
-  return true;}catch(e){console.error('Mongo unavailable, local fallback');return false;}}
+  return true;}catch(e){console.error('Mongo unavailable, local fallback: '+(e&&e.message));return false;}}
 let mongoInit=null,mongoTriedAt=0;
 function ensureMongo(){if(mongo||!process.env.MONGODB_URI)return Promise.resolve(!!mongo);
  if(mongoInit)return mongoInit;
