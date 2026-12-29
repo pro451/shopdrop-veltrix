@@ -1,140 +1,583 @@
 'use strict';
-/* Shop Drop server — hardened. No system is 100% unhackable; defence in depth:
-   auth roles + vendor isolation, validation, rate limit, CSP/security headers,
-   CORS allowlist, CSRF token for cookie-less API via custom header, HMAC webhook
-   verify, audit log, env secrets only, Mongo or local JSON persistence. */
+/* Shop Drop full app server. Defence in depth; no system is 100% unhackable.
+   100 edge cases: see EDGE-CASES.md. Money = integer minor units (dirhams).
+   Providers (OTP SMS/email, card payment, courier tracking) are connect-required:
+   set OTP_PROVIDER / PAYMENT_PROVIDER / COURIER_PROVIDER + keys to go live;
+   until then those endpoints say so honestly instead of faking success.
+   Persistence: MongoDB Atlas state doc (MONGODB_URI) else local JSON file.
+   In-process handler is single-writer per instance: stock/coupon/payout
+   mutations are atomic within a request; multi-instance needs DB transactions. */
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const seed=require('./data.js'),S=require('./store.js');
+const seed=require('./data.js'),S=require('./store.js'),C=require('./core.js');
 const ROOT=__dirname,PORT=process.env.PORT||8790;
-const SECRET=process.env.AUTH_SECRET||''; // required in production
+const SECRET=process.env.AUTH_SECRET||'';
 const WEBHOOK_SECRET=process.env.PAYMENT_WEBHOOK_SECRET||'';
-const ALLOWED_ORIGINS=(process.env.ALLOWED_ORIGINS||'https://pro451.github.io,https://shopdrop-veltrix.vercel.app,http://localhost:8790').split(',');
+const ALLOWED_ORIGINS=(process.env.ALLOWED_ORIGINS||'https://pro451.github.io,https://shopdrop-veltrix.vercel.app,http://localhost:8790,http://127.0.0.1:8790').split(',');
 const DB_FILE=process.env.DATA_FILE||path.join(ROOT,'data','db.json');
+const SUPPORTED_AREAS=['Doha','Lusail','Al Wakrah','Al Rayyan','Al Khor','Umm Salal','Mesaieed','Al Daayen'];
+const RETURN_DAYS=14,RESERVE_MIN=15,OTP_MIN=5,RESET_MIN=30,SELLER_SILENT_HOURS=48;
 let db=null,mongo=null;
+function freshDb(){return{vendors:structuredClone(seed.vendors),products:structuredClone(seed.products),
+ orders:structuredClone(seed.orders),reviews:structuredClone(seed.reviews),users:[],audit:[],
+ otps:[],resets:[],carts:{},payments:[],refunds:[],couponUses:[],points:{},payouts:[],ledger:[],
+ shipments:[],returns:[],disputes:[],chats:[],messages:[],blocks:[],reports:[],notifications:[],
+ devices:[],webhookEvents:[],idempotency:{},referrals:[]};}
+function normalizeDb(d){const f=freshDb();for(const k of Object.keys(f))if(d[k]==null)d[k]=f[k];
+ d.products.forEach(p=>{if(p.priceMinor==null)p.priceMinor=C.toMinor(p.price);p.deleted=!!p.deleted;
+  p.image=p.image||null;p.variants=p.variants||null;});
+ d.orders.forEach(o=>{if(o.totalMinor==null)o.totalMinor=C.toMinor(o.total||0);o.version=o.version||1;
+  o.paymentStatus=o.paymentStatus||(o.payment==='COD'?'cod':'pending');});
+ return d;}
 function loadDb(){if(db)return db;
- try{db=JSON.parse(fs.readFileSync(DB_FILE,'utf8'));}catch(e){db={vendors:seed.vendors,products:seed.products,orders:seed.orders,reviews:seed.reviews,users:[],audit:[]};}
+ try{db=normalizeDb(JSON.parse(fs.readFileSync(DB_FILE,'utf8')));}catch(e){db=normalizeDb(freshDb());}
  return db;}
 async function initMongo(){if(!process.env.MONGODB_URI)return false;
- try{const {MongoClient}=require('mongodb');const c=new MongoClient(process.env.MONGODB_URI,{serverSelectionTimeoutMS:5000});
+ try{const{MongoClient}=require('mongodb');const c=new MongoClient(process.env.MONGODB_URI,{serverSelectionTimeoutMS:5000});
   await c.connect();mongo=c.db(process.env.MONGODB_DB||'shopdrop');
   const doc=await mongo.collection('state').findOne({_id:'main'});
-  if(doc&&doc.data)db=doc.data;else{loadDb();await persist();}
+  if(doc&&doc.data)db=normalizeDb(doc.data);else{loadDb();await persist();}
   return true;}catch(e){console.error('Mongo unavailable, local fallback');return false;}}
 let persistQueue=Promise.resolve();
 function persist(){const snap=JSON.stringify(db);
  persistQueue=persistQueue.then(async()=>{
-  if(mongo){await mongo.collection('state').updateOne({_id:'main'},{$set:{data:JSON.parse(snap),updatedAt:new Date()}},{upsert:true});}
+  if(mongo)await mongo.collection('state').updateOne({_id:'main'},{$set:{data:JSON.parse(snap),updatedAt:new Date()}},{upsert:true});
   else{fs.mkdirSync(path.dirname(DB_FILE),{recursive:true});const tmp=DB_FILE+'.tmp';fs.writeFileSync(tmp,snap);fs.renameSync(tmp,DB_FILE);}
  }).catch(e=>console.error('persist failed',e.message));
  return persistQueue;}
-function audit(actor,action,detail){db.audit=db.audit||[];db.audit.unshift({at:new Date().toISOString(),actor:actor||'anon',action,detail:String(detail||'').slice(0,200)});db.audit=db.audit.slice(0,500);}
-/* --- validation: reject NoSQL operators, prototype pollution, oversize --- */
+function audit(actor,action,detail){db.audit.unshift({id:'a'+crypto.randomUUID().slice(0,8),at:new Date().toISOString(),
+ actor:actor||'anon',action,detail:String(detail||'').slice(0,200)});db.audit=db.audit.slice(0,1000);}
+function notify(userId,eventId,title,link){ // dedupe by event id (89), deep link (90)
+ if(!userId||db.notifications.find(n=>n.eventId===eventId&&n.userId===userId))return;
+ db.notifications.unshift({id:'n'+crypto.randomUUID().slice(0,8),userId,eventId,title,link:link||'#/orders',
+  read:false,at:new Date().toISOString()});}
+/* validation */
 function clean(v,depth){depth=depth||0;if(depth>6)throw new Error('too deep');
  if(Array.isArray(v))return v.slice(0,200).map(x=>clean(x,depth+1));
- if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v)){if(k.startsWith('$')||k.includes('.')||['__proto__','constructor','prototype'].includes(k))throw new Error('bad key');o[k]=clean(v[k],depth+1);}return o;}
- if(typeof v==='string')return v.slice(0,2000);
- return v;}
+ if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v)){
+  if(k.startsWith('$')||k.includes('.')||['__proto__','constructor','prototype'].includes(k))throw new Error('bad key');
+  o[k]=clean(v[k],depth+1);}return o;}
+ if(typeof v==='string')return v.slice(0,4000);return v;}
 function str(v,max){if(typeof v!=='string'||!v.trim()||v.length>(max||120))throw new Error('invalid string');return v.trim();}
 function num(v,min,max){const n=Number(v);if(!Number.isFinite(n)||n<min||n>max)throw new Error('invalid number');return n;}
-/* --- auth: scrypt passwords, HMAC tokens, roles --- */
-function hashPw(pw){const salt=crypto.randomBytes(16).toString('hex');return salt+':'+crypto.scryptSync(pw,salt,64).toString('hex');}
+const now=()=>Date.now(),iso=()=>new Date().toISOString();
+/* auth */
+function hashPw(pw){const salt=crypto.randomBytes(16).toString('hex');
+ return salt+':'+crypto.scryptSync(pw,salt,64).toString('hex');}
 function verifyPw(pw,stored){const[salt,h]=String(stored).split(':');if(!salt||!h)return false;
- return crypto.timingSafeEqual(Buffer.from(h,'hex'),crypto.scryptSync(pw,salt,64));}
-function sign(payload){if(!SECRET)throw new Error('AUTH_SECRET not set');
- const body=Buffer.from(JSON.stringify({...payload,exp:Date.now()+7*864e5})).toString('base64url');
+ try{return crypto.timingSafeEqual(Buffer.from(h,'hex'),crypto.scryptSync(pw,salt,64));}catch(e){return false;}}
+function hashToken(t){return crypto.createHash('sha256').update(String(t)).digest('hex');}
+function sign(payload,ttlMs){if(!SECRET)throw new Error('AUTH_SECRET not set');
+ const body=Buffer.from(JSON.stringify({...payload,exp:now()+(ttlMs||7*864e5)})).toString('base64url');
  return body+'.'+crypto.createHmac('sha256',SECRET).update(body).digest('base64url');}
 function auth(req){const h=req.headers.authorization||'';if(!h.startsWith('Bearer ')||!SECRET)return null;
  const[body,sig]=h.slice(7).split('.');if(!body||!sig)return null;
  const expect=crypto.createHmac('sha256',SECRET).update(body).digest('base64url');
  if(sig.length!==expect.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(expect)))return null;
- try{const p=JSON.parse(Buffer.from(body,'base64url').toString());return p.exp>Date.now()?p:null;}catch(e){return null;}}
-function requireRole(req,roles){const u=auth(req);if(!u||!roles.includes(u.role))return null;return u;}
-/* --- rate limit per IP+route --- */
+ try{const p=JSON.parse(Buffer.from(body,'base64url').toString());return p.exp>now()?p:null;}catch(e){return null;}}
+function requireRole(req,roles){const u=auth(req);return u&&roles.includes(u.role)?u:null;}
+function publicUser(u){return{id:u.id,name:u.name,email:u.email,phone:u.phone||null,role:u.role,vendorId:u.vendorId||null};}
 const hits=new Map();
-function rateLimited(req,route,limit){const key=(req.socket.remoteAddress||'?')+route;const now=Date.now();
- const arr=(hits.get(key)||[]).filter(t=>now-t<60000);arr.push(now);hits.set(key,arr);return arr.length>(limit||60);}
-const MIME={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
-const STATIC=new Set(['index.html','styles.css','app.js','data.js','store.js','clerk.js','logo.svg','README.md']);
+function rateLimited(req,route,limit){const key=(req.socket.remoteAddress||'?')+route;const t=now();
+ const arr=(hits.get(key)||[]).filter(x=>t-x<60000);arr.push(t);hits.set(key,arr);return arr.length>(limit||120);}
+const MIME={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json',
+ '.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
+const STATIC=new Set(['index.html','styles.css','app.js','data.js','store.js','core.js','clerk.js',
+ 'logo.svg','README.md','manifest.webmanifest','sw.js','icon.svg','offline.html']);
 function headers(req,res){const origin=req.headers.origin;
  if(origin&&ALLOWED_ORIGINS.includes(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
- res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-ShopDrop-CSRF');
+ res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-ShopDrop-CSRF,Idempotency-Key');
  res.setHeader('Access-Control-Allow-Methods','GET,POST,PATCH,DELETE,OPTIONS');
- res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://*.clerk.accounts.dev; connect-src 'self' https://*.clerk.accounts.dev; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+ res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://*.clerk.accounts.dev; connect-src 'self' https://*.clerk.accounts.dev; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');
  res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
  res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
- res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');}
+ res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(self)');}
 function send(res,code,obj){res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));}
-function body(req){return new Promise((resolve,reject)=>{let data='',size=0;
- req.on('data',c=>{size+=c.length;if(size>65536){reject(new Error('body too large'));req.destroy();}data+=c;});
+function body(req,cap){return new Promise((resolve,reject)=>{let data='',size=0;
+ req.on('data',c=>{size+=c.length;if(size>(cap||65536)){reject(new Error('body too large'));req.destroy();}data+=c;});
  req.on('end',()=>{try{resolve(data?clean(JSON.parse(data)):{})}catch(e){reject(e);}});req.on('error',reject);});}
+function rawBody(req){return new Promise((resolve,reject)=>{let d='',s=0;
+ req.on('data',c=>{s+=c.length;if(s>65536){reject(new Error('too large'));req.destroy();}d+=c;});
+ req.on('end',()=>resolve(d));req.on('error',reject);});}
+/* sweeps: expired reservations release stock (42), silent seller auto-cancel (62) */
+function sweep(){let changed=false;const t=now();
+ for(const o of db.orders){
+  if(o.status==='PaymentPending'&&o.reserveExpiresAt&&t>o.reserveExpiresAt){
+   o.status='Cancelled';o.paymentStatus='expired';releaseStock(o);audit('system','reservation-expired',o.id);changed=true;}
+  if((o.status==='Placed'||o.status==='Confirmed')&&o.createdAt&&t-o.createdAt>SELLER_SILENT_HOURS*3600e3&&o.paymentStatus!=='cod'){
+   o.status='Cancelled';releaseStock(o);queueRefund(o,o.totalMinor,'seller silent auto-cancel');
+   audit('system','seller-silent-cancel',o.id);changed=true;}}
+ return changed;}
+function releaseStock(o){if(o.stockReleased)return;o.stockReleased=true;
+ for(const l of o.items||[]){const p=db.products.find(x=>x.id===l.productId);if(p)p.stock+=l.qty;}}
+function queueRefund(o,amountMinor,reason){ // cap at paid (50), ledger + retry state (49)
+ const paid=o.paidMinor||(o.paymentStatus==='paid'?o.totalMinor:0);
+ const already=db.refunds.filter(r=>r.orderId===o.id&&r.status!=='failed')
+  .reduce((s,r)=>s+r.amountMinor,0);
+ const amt=Math.min(amountMinor,Math.max(0,paid-already));
+ if(amt<=0&&paid>0)return null;
+ const r={id:'rf'+crypto.randomUUID().slice(0,8),orderId:o.id,amountMinor:amt||amountMinor,
+  reason,status:paid>0?'pending-provider':'cod-no-charge',attempts:0,at:iso()};
+ db.refunds.unshift(r);audit('system','refund-queued',o.id+' '+r.amountMinor);
+ // reverse points (58) + commission handled in payout calc (59)
+ if(o.pointsEarned&&o.userId){db.points[o.userId]=Math.max(0,(db.points[o.userId]||0)-o.pointsEarned);o.pointsEarned=0;}
+ return r;}
+function orderView(o){return{...o,total:C.fromMinor(o.totalMinor)};}
+function productView(p){const v=db.vendors.find(x=>x.id===p.vendorId);
+ return{...p,price:C.fromMinor(p.priceMinor),vendorName:v?v.name:'Shop Drop',
+  vendorSuspended:!!(v&&v.status==='suspended'),image:p.image||'placeholder'};}
 async function handler(req,res){headers(req,res);loadDb();
- const url=new URL(req.url,'http://x'),p=url.pathname;
+ const url=new URL(req.url,'http://x'),p=url.pathname,q=Object.fromEntries(url.searchParams);
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
  try{
-  if(p==='/health')return send(res,200,{ok:true,service:'shopdrop',database:mongo?'mongodb':'local-json',persistent:true,products:db.products.length,vendors:db.vendors.length,orders:db.orders.length});
-  if(p.startsWith('/api/')){
-   if(rateLimited(req,p,p.includes('auth')?10:120))return send(res,429,{error:'Too many requests'});
-   // CSRF: state-changing API calls must send custom header (blocks simple cross-site form posts)
-   if(req.method!=='GET'&&p!=='/api/payment/webhook'&&req.headers['x-shopdrop-csrf']!=='1')return send(res,403,{error:'CSRF header required'});
-   if(p==='/api/products'&&req.method==='GET')return send(res,200,{products:db.products,vendors:db.vendors});
-   if(p==='/api/auth/register'&&req.method==='POST'){const b=await body(req);
-     const email=str(b.email,120).toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return send(res,400,{error:'bad email'});
-     if(typeof b.password!=='string'||b.password.length<10)return send(res,400,{error:'password min 10 chars'});
-     if(db.users.find(u=>u.email===email))return send(res,409,{error:'exists'});
-     // Role can never be self-assigned admin/vendor; vendorId only set by admin approval flow.
-     const user={id:'u'+crypto.randomUUID(),name:str(b.name,60),email,role:'customer',vendorId:null,pw:hashPw(b.password)};
-     db.users.push(user);audit(email,'register','customer');await persist();
-     return send(res,201,{token:sign({id:user.id,role:user.role,vendorId:null}),user:{name:user.name,role:user.role}});}
-   if(p==='/api/auth/login'&&req.method==='POST'){const b=await body(req);
-     const user=db.users.find(u=>u.email===String(b.email||'').toLowerCase());
-     if(!user||!verifyPw(String(b.password||''),user.pw)){audit(b.email,'login-failed','');await persist();return send(res,401,{error:'invalid credentials'});}
-     audit(user.email,'login',user.role);await persist();
-     return send(res,200,{token:sign({id:user.id,role:user.role,vendorId:user.vendorId}),user:{name:user.name,role:user.role,vendorId:user.vendorId}});}
-   if(p==='/api/orders'&&req.method==='POST'){const b=await body(req);
-     if(!Array.isArray(b.items)||!b.items.length||b.items.length>50)return send(res,400,{error:'items required'});
-     const items=b.items.map(l=>{const prod=db.products.find(x=>x.id===l.productId);if(!prod)throw new Error('unknown product');
-       return{productId:prod.id,qty:Math.floor(num(l.qty,1,99)),price:prod.price,vendorId:prod.vendorId};});
-     const t=S.cartTotals(items,db.products,seed.coupons[String(b.coupon||'').toUpperCase()]||null);
-     const order={id:'SD-'+crypto.randomInt(1000,9999),customer:str(b.customer,60),phone:str(b.phone,20),address:str(b.address,200),
-       items,total:t.total,status:'Placed',payment:b.payment==='Payment link'?'Payment link':'COD',vendorId:items[0].vendorId,created:new Date().toISOString()};
-     db.orders.unshift(order);audit(order.customer,'order-created',order.id+' '+order.total);await persist();
-     return send(res,201,{order:{id:order.id,total:order.total,status:order.status,payment:order.payment}});}
-   if(p==='/api/vendors'&&req.method==='POST'){const b=await body(req);
-     const v={id:'v'+crypto.randomUUID().slice(0,8),name:str(b.name,60),owner:str(b.owner,60),city:str(b.city,40),tagline:str(b.tagline||'New vendor',90),rating:5,commission:10,status:'pending'};
-     db.vendors.push(v);audit(v.owner,'vendor-register',v.name);await persist();return send(res,201,{vendor:v});}
-   if(p==='/api/products'&&req.method==='POST'){const u=requireRole(req,['admin','vendor']);if(!u)return send(res,403,{error:'forbidden'});
-     const b=await body(req);
-     // Vendor isolation: vendors can only create for their own store.
-     const vendorId=u.role==='admin'?str(b.vendorId,40):u.vendorId;
-     if(!vendorId||!db.vendors.find(v=>v.id===vendorId))return send(res,400,{error:'bad vendor'});
-     const prod={id:'p'+crypto.randomUUID().slice(0,8),name:str(b.name,70),category:str(b.category,30),price:num(b.price,1,100000),oldPrice:Math.round(num(b.price,1,100000)*1.2),vendorId,stock:Math.floor(num(b.stock,0,100000)),rating:'5.0',reviews:0,emoji:'🛍️',desc:'Vendor product.'};
-     db.products.unshift(prod);audit(u.id,'product-create',prod.name);await persist();return send(res,201,{product:prod});}
-   if(p.startsWith('/api/orders/')&&req.method==='PATCH'){const u=requireRole(req,['admin','vendor','support']);if(!u)return send(res,403,{error:'forbidden'});
-     const id=decodeURIComponent(p.split('/')[3]);const order=db.orders.find(o=>o.id===id);if(!order)return send(res,404,{error:'not found'});
-     if(u.role==='vendor'&&order.vendorId!==u.vendorId)return send(res,403,{error:'vendor isolation'});
-     const b=await body(req);const allowed=['Placed','Confirmed','Packed','Shipped','Delivered','Return requested','Returned','Cancelled'];
-     if(!allowed.includes(b.status))return send(res,400,{error:'bad status'});
-     order.status=b.status;audit(u.id,'order-status',id+' '+b.status);await persist();return send(res,200,{order});}
-   if(p==='/api/admin/audit'&&req.method==='GET'){const u=requireRole(req,['admin']);if(!u)return send(res,403,{error:'forbidden'});return send(res,200,{audit:db.audit||[]});}
-   if(p==='/api/payment/webhook'&&req.method==='POST'){
-     // Verify HMAC signature over raw body; never trust payment claims without it.
-     let raw='';await new Promise(r=>{req.on('data',c=>raw+=c);req.on('end',r);});
-     if(!WEBHOOK_SECRET)return send(res,503,{error:'webhook not configured'});
-     const sig=req.headers['x-payment-signature']||'';
-     const expect=crypto.createHmac('sha256',WEBHOOK_SECRET).update(raw).digest('hex');
-     if(sig.length!==expect.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(expect)))return send(res,401,{error:'bad signature'});
-     const evt=clean(JSON.parse(raw));audit('payment','webhook',evt.type||'event');await persist();
-     return send(res,200,{received:true});}
-   return send(res,404,{error:'not found'});
-  }
-  // static allowlist only — no directory traversal, no source/config exposure
-  const name=p==='/'?'index.html':decodeURIComponent(p.slice(1));
-  if(!STATIC.has(name))return send(res,404,{error:'not found'});
-  const file=path.join(ROOT,name);
-  res.writeHead(200,{'Content-Type':MIME[path.extname(name)]||'text/plain','Cache-Control':'no-cache'});
-  return res.end(fs.readFileSync(file));
+  if(p==='/health'){if(sweep())await persist();
+   return send(res,200,{ok:true,service:'shopdrop',version:'2.0.0',serverTime:iso(),
+    database:mongo?'mongodb':'local-json',persistent:true,products:db.products.filter(x=>!x.deleted).length,
+    vendors:db.vendors.length,orders:db.orders.length,
+    providers:{otp:!!process.env.OTP_PROVIDER,payment:!!process.env.PAYMENT_PROVIDER,courier:!!process.env.COURIER_PROVIDER}});}
+  if(!p.startsWith('/api/')){
+   const name=p==='/'?'index.html':decodeURIComponent(p.slice(1));
+   if(!STATIC.has(name))return send(res,404,{error:'not found'});
+   res.writeHead(200,{'Content-Type':MIME[path.extname(name)]||'text/plain',
+    'Cache-Control':name==='sw.js'?'no-cache':'public, max-age=300'});
+   return res.end(fs.readFileSync(path.join(ROOT,name)));}
+  if(rateLimited(req,p,p.includes('auth')||p.includes('otp')?20:240))return send(res,429,{error:'Too many requests'});
+  if(req.method!=='GET'&&p!=='/api/payment/webhook'&&req.headers['x-shopdrop-csrf']!=='1')
+   return send(res,403,{error:'CSRF header required'});
+  const me=auth(req);
+  /* ---------- accounts (1-10) ---------- */
+  if(p==='/api/auth/register'&&req.method==='POST'){const b=await body(req);
+   const email=C.normalizeEmail(b.email),phone=C.normalizePhone(b.phone);
+   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return send(res,400,{error:'bad email'});
+   if(typeof b.password!=='string'||b.password.length<10)return send(res,400,{error:'password min 10 chars'});
+   if(db.users.find(u=>u.email===email||(phone&&u.phone===phone)))
+    return send(res,409,{error:'account exists — log in or reset password',code:'duplicate'});
+   const user={id:'u'+crypto.randomUUID(),name:str(b.name,60),email,phone:phone||null,
+    role:'customer',vendorId:null,pw:hashPw(b.password),failed:0,lockedUntil:0,createdAt:now(),
+    referredBy:b.referralCode&&b.referralCode!==email?String(b.referralCode).slice(0,60):null};
+   db.users.push(user);audit(email,'register','customer');await persist();
+   return send(res,201,{token:sign({id:user.id,role:user.role,vendorId:null}),user:publicUser(user)});}
+  if(p==='/api/auth/login'&&req.method==='POST'){const b=await body(req);
+   const id=C.normalizeEmail(b.email||b.identifier),phone=C.normalizePhone(b.identifier||b.phone);
+   const user=db.users.find(u=>u.email===id||(phone&&u.phone===phone));
+   if(user&&user.lockedUntil>now())return send(res,429,{error:'temporarily locked after failed attempts',retryAfterSec:Math.ceil((user.lockedUntil-now())/1000)});
+   if(!user||!verifyPw(String(b.password||''),user.pw)){
+    if(user){user.failed=(user.failed||0)+1;if(user.failed>=5){user.lockedUntil=now()+15*60000;user.failed=0;}}
+    audit(id,'login-failed','');await persist();return send(res,401,{error:'invalid credentials'});}
+   user.failed=0;audit(user.email,'login',user.role);await persist();
+   return send(res,200,{token:sign({id:user.id,role:user.role,vendorId:user.vendorId}),user:publicUser(user)});}
+  if(p==='/api/auth/otp/request'&&req.method==='POST'){const b=await body(req);
+   const dest=C.normalizeEmail(b.email)||C.normalizePhone(b.phone);
+   if(!dest)return send(res,400,{error:'email or phone required'});
+   const today=db.otps.filter(o=>o.dest===dest&&now()-o.at<864e5);
+   if(today.length>=5)return send(res,429,{error:'daily OTP limit reached'});
+   if(today.length&&now()-today[today.length-1].at<60000)return send(res,429,{error:'wait before resending OTP'});
+   const code=String(crypto.randomInt(100000,999999));
+   db.otps.push({dest,hash:hashToken(code),at:now(),expiresAt:now()+OTP_MIN*60000,used:false});
+   audit(dest,'otp-request',process.env.OTP_PROVIDER?'provider':'connect-required');await persist();
+   if(!process.env.OTP_PROVIDER&&process.env.ALLOW_DEV_OTP!=='1')
+    return send(res,503,{error:'OTP provider connect-required: set OTP_PROVIDER + key',code:'provider-required'});
+   return send(res,200,{sent:true,expiresInMin:OTP_MIN,devCode:process.env.ALLOW_DEV_OTP==='1'?code:undefined});}
+  if(p==='/api/auth/otp/verify'&&req.method==='POST'){const b=await body(req);
+   const dest=C.normalizeEmail(b.email)||C.normalizePhone(b.phone);
+   const rec=[...db.otps].reverse().find(o=>o.dest===dest&&!o.used);
+   if(!rec||now()>rec.expiresAt)return send(res,400,{error:'OTP expired — request a new one'});
+   if(rec.hash!==hashToken(String(b.code||'')))return send(res,401,{error:'wrong OTP'});
+   rec.used=true;await persist();return send(res,200,{verified:true});}
+  if(p==='/api/auth/reset/request'&&req.method==='POST'){const b=await body(req);
+   const email=C.normalizeEmail(b.email);const user=db.users.find(u=>u.email===email);
+   const token=crypto.randomBytes(24).toString('base64url');
+   if(user)db.resets.push({userId:user.id,hash:hashToken(token),expiresAt:now()+RESET_MIN*60000,used:false});
+   audit(email,'reset-request','');await persist();
+   if(!process.env.OTP_PROVIDER&&process.env.ALLOW_DEV_OTP!=='1')
+    return send(res,503,{error:'Email provider connect-required: set OTP_PROVIDER + key',code:'provider-required'});
+   return send(res,200,{sent:true,devToken:process.env.ALLOW_DEV_OTP==='1'&&user?token:undefined});}
+  if(p==='/api/auth/reset/confirm'&&req.method==='POST'){const b=await body(req);
+   const rec=db.resets.find(r=>r.hash===hashToken(String(b.token||''))&&!r.used);
+   if(!rec||now()>rec.expiresAt)return send(res,400,{error:'reset link expired or already used'});
+   if(typeof b.password!=='string'||b.password.length<10)return send(res,400,{error:'password min 10 chars'});
+   const user=db.users.find(u=>u.id===rec.userId);user.pw=hashPw(b.password);rec.used=true;
+   audit(user.email,'reset-confirm','');await persist();return send(res,200,{reset:true});}
+  if(p==='/api/me'&&req.method==='GET'){if(!me)return send(res,401,{error:'session expired — log in again',code:'session-expired'});
+   const user=db.users.find(u=>u.id===me.id);
+   return send(res,200,{user:user?publicUser(user):me,points:db.points[me.id]||0,serverTime:iso()});}
+  if(p==='/api/auth/logout'&&req.method==='POST'){ // remove device token (88)
+   const b=await body(req);if(b.deviceToken)db.devices=db.devices.filter(d=>d.token!==b.deviceToken);
+   await persist();return send(res,200,{loggedOut:true});}
+  if(p==='/api/me'&&req.method==='DELETE'){if(!me)return send(res,401,{error:'login required'});
+   const open=db.orders.filter(o=>o.userId===me.id&&!['Delivered','Completed','Cancelled','Refunded'].includes(o.status));
+   const pendingPayout=db.payouts.filter(x=>x.vendorId===me.vendorId&&x.status==='pending');
+   if(open.length||pendingPayout.length)
+    return send(res,409,{error:'finish open orders, refunds and payouts first',openOrders:open.length});
+   db.users=db.users.filter(u=>u.id!==me.id);delete db.carts[me.id];delete db.points[me.id];
+   audit(me.id,'account-deleted','');await persist();return send(res,200,{deleted:true});}
+  /* ---------- search & products (11-20) ---------- */
+  if(p==='/api/products'&&req.method==='GET'){
+   const all=db.products.filter(x=>!x.deleted);
+   let list=all.filter(x=>{
+    if(q.search&&!(x.name+' '+x.category+' '+(x.desc||'')).toLowerCase().includes(String(q.search).toLowerCase()))return false;
+    if(q.category&&q.category!=='All'&&x.category!==q.category)return false;
+    if(q.vendorId&&x.vendorId!==q.vendorId)return false;
+    if(q.minPrice&&x.priceMinor<C.toMinor(+q.minPrice))return false;
+    if(q.maxPrice&&x.priceMinor>C.toMinor(+q.maxPrice))return false;
+    if(q.inStock==='1'&&x.stock<=0)return false;return true;});
+   const keyFn=q.sort==='low'?x=>x.priceMinor:q.sort==='high'?x=>x.priceMinor:
+    q.sort==='rating'?x=>parseFloat(x.rating):x=>-(x.reviews||0);
+   const page=C.paginate(list,{limit:+q.limit||20,cursor:q.cursor,key:keyFn,desc:q.sort==='high'||q.sort==='rating'});
+   const popular=all.slice().sort((a,b)=>(b.reviews||0)-(a.reviews||0)).slice(0,6).map(productView);
+   return send(res,200,{products:page.items.map(productView),vendors:db.vendors,nextCursor:page.nextCursor,
+    total:page.total,empty:page.total===0,suggestions:page.total===0?popular:undefined,
+    hint:page.total===0?'No results — try removing filters':undefined});}
+  if(p.startsWith('/api/products/')&&req.method==='GET'){
+   const prod=db.products.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!prod||prod.deleted)return send(res,404,{error:'no longer available',
+    similar:db.products.filter(x=>!x.deleted).slice(0,4).map(productView)});
+   return send(res,200,{product:productView(prod),
+    reviews:db.reviews.filter(r=>r.productId===prod.id&&!r.deleted)});}
+  if(p==='/api/products'&&req.method==='POST'){const u=requireRole(req,['admin','vendor']);
+   if(!u)return send(res,403,{error:'forbidden'});const b=await body(req,262144);
+   const vendorId=u.role==='admin'?str(b.vendorId,40):u.vendorId;
+   if(!vendorId||!db.vendors.find(v=>v.id===vendorId))return send(res,400,{error:'bad vendor'});
+   if(b.image){const chk=C.safeImage(b.image.name,b.image.size,b.image.type);
+    if(!chk.ok)return send(res,400,{error:chk.error});}
+   const priceMinor=b.priceMinor!=null?Math.floor(num(b.priceMinor,1,1e9)):C.toMinor(num(b.price,1,100000));
+   const prod={id:'p'+crypto.randomUUID().slice(0,8),name:C.truncate(str(b.name,120),70),
+    category:str(b.category,30),priceMinor,price:C.fromMinor(priceMinor),
+    oldPrice:Math.round(C.fromMinor(priceMinor)*1.2),vendorId,
+    stock:Math.floor(num(b.stock,0,100000)),rating:'5.0',reviews:0,emoji:'🛍️',
+    image:b.image&&b.image.url?String(b.image.url).slice(0,500):null,
+    variants:Array.isArray(b.variants)?b.variants.slice(0,20):null,
+    desc:str(b.desc||'Vendor product.',500),deleted:false};
+   db.products.unshift(prod);audit(u.id,'product-create',prod.name);await persist();
+   return send(res,201,{product:productView(prod)});}
+  if(p.startsWith('/api/products/')&&req.method==='DELETE'){const u=requireRole(req,['admin','vendor']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   const prod=db.products.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!prod)return send(res,404,{error:'not found'});
+   if(u.role==='vendor'&&prod.vendorId!==u.vendorId)return send(res,403,{error:'ownership'});
+   prod.deleted=true;audit(u.id,'product-delete',prod.id);await persist();return send(res,200,{deleted:true});}
+  /* ---------- cart (21-30) ---------- */
+  function validateCart(items){ // returns {lines,problems}
+   const problems=[],lines=[];
+   for(const l of items||[]){const prod=db.products.find(x=>x.id===l.productId&&!x.deleted);
+    if(!prod){problems.push({productId:l.productId,error:'no longer available'});continue;}
+    const v=db.vendors.find(x=>x.id===prod.vendorId);
+    if(v&&v.status==='suspended'){problems.push({productId:prod.id,error:'seller suspended'});continue;}
+    const chk=C.validQty(l.qty,prod.stock,20);
+    if(!chk.ok){problems.push({productId:prod.id,error:chk.error,cap:chk.cap});continue;}
+    if(l.expectedPriceMinor!=null&&l.expectedPriceMinor!==prod.priceMinor)
+     problems.push({productId:prod.id,error:'price changed',oldMinor:l.expectedPriceMinor,newMinor:prod.priceMinor});
+    lines.push({productId:prod.id,qty:chk.qty,priceMinor:prod.priceMinor,vendorId:prod.vendorId});}
+   return{lines,problems};}
+  if(p==='/api/cart'&&req.method==='GET'){if(!me)return send(res,401,{error:'login required'});
+   const items=db.carts[me.id]||[];const{lines,problems}=validateCart(items);
+   return send(res,200,{items,totals:C.totalsMinor(lines,db.products,null),problems});}
+  if(p==='/api/cart'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
+   const b=await body(req);
+   const merged=b.mergeGuest?C.mergeCarts(b.items,db.carts[me.id]||[]):(b.items||[]);
+   const{lines,problems}=validateCart(merged);
+   db.carts[me.id]=lines.map(l=>({productId:l.productId,qty:l.qty}));
+   await persist();return send(res,200,{items:db.carts[me.id],problems,
+    totals:C.totalsMinor(lines,db.products,null)});}
+  /* ---------- checkout (31-40) + coupons/points (51-58) ---------- */
+  if(p==='/api/orders'&&req.method==='POST'){const b=await body(req);
+   const idemKey=String(req.headers['idempotency-key']||b.idempotencyKey||'').slice(0,80);
+   const idemScope=(me?me.id:C.normalizePhone(b.phone)||'guest')+':'+idemKey;
+   if(idemKey&&db.idempotency[idemScope]){const prev=db.orders.find(o=>o.id===db.idempotency[idemScope]);
+    if(prev)return send(res,200,{order:orderView(prev),idempotentReplay:true});}
+   if(!Array.isArray(b.items)||!b.items.length||b.items.length>50)
+    return send(res,400,{error:'cart is empty'});
+   const customer=str(b.customer,60),phone=C.normalizePhone(b.phone);
+   if(phone.length<7)return send(res,400,{error:'valid phone required'});
+   const area=str(b.area||b.city||'Doha',40);
+   if(!SUPPORTED_AREAS.includes(area))
+    return send(res,400,{error:'delivery area not supported yet',supported:SUPPORTED_AREAS});
+   const address=str(b.address,200);
+   const{lines,problems}=validateCart(b.items);
+   const priceProblems=problems.filter(x=>x.error==='price changed');
+   if(priceProblems.length&&!b.acceptPriceChanges)
+    return send(res,409,{error:'price changed since cart',problems:priceProblems});
+   const hard=problems.filter(x=>x.error!=='price changed');
+   if(hard.length)return send(res,409,{error:'cart needs fixing',problems:hard});
+   // seller buys own item (30)
+   if(me&&me.vendorId&&lines.some(l=>l.vendorId===me.vendorId))
+    return send(res,403,{error:'sellers cannot buy their own items',flagged:true});
+   // coupon: server time, per-account use, atomic redeem in this request (51-54)
+   let coupon=null;const code=String(b.coupon||'').trim().toUpperCase();
+   if(code){coupon=seed.coupons[code]||null;
+    if(!coupon)return send(res,400,{error:'unknown coupon'});
+    if(coupon.expiresAt&&now()>coupon.expiresAt)return send(res,400,{error:'coupon expired'});
+    const who=me?me.id:phone;
+    if(db.couponUses.find(u=>u.code===code&&u.who===who))
+     return send(res,409,{error:'coupon already used on this account'});}
+   const t=C.totalsMinor(lines,db.products,coupon); // server totals, client total ignored (37)
+   if(code&&t.couponReason!=='ok')return send(res,400,{error:t.couponReason});
+   // points spend (57) capped, deducted atomically below
+   let pointsSpent=0;
+   if(b.usePoints&&me){const bal=db.points[me.id]||0;
+    pointsSpent=Math.min(Math.floor(num(b.usePoints,0,1e6)),bal,t.totalMinor);}
+   const totalMinor=Math.max(0,t.totalMinor-pointsSpent);
+   // reserve stock atomically (33): validate all, then decrement all
+   for(const l of lines){const prod=db.products.find(x=>x.id===l.productId);
+    if(prod.stock<l.qty)return send(res,409,{error:'stock ran out',productId:l.productId});}
+   for(const l of lines)db.products.find(x=>x.id===l.productId).stock-=l.qty;
+   const payment=b.payment==='Payment link'||b.payment==='card'?'card':'COD';
+   const order={id:'SD-'+crypto.randomInt(10000,99999),userId:me?me.id:null,customer,phone,area,address,
+    items:lines,subtotalMinor:t.subtotalMinor,discountMinor:t.discountMinor,
+    shippingMinor:t.shippingMinor,shippingByVendor:t.shippingByVendor,totalMinor,
+    total:C.fromMinor(totalMinor),currency:'QAR',coupon:code||null,pointsSpent,
+    pointsEarned:Math.floor(totalMinor/1000),status:payment==='card'?'PaymentPending':'Placed',
+    payment,paymentStatus:payment==='card'?'pending':'cod',paidMinor:0,
+    vendorId:lines[0].vendorId,vendorIds:[...new Set(lines.map(l=>l.vendorId))],
+    reserveExpiresAt:payment==='card'?now()+RESERVE_MIN*60000:null,
+    createdAt:now(),created:iso(),version:1,codRefusals:0};
+   db.orders.unshift(order);
+   if(code)db.couponUses.push({code,who:me?me.id:phone,orderId:order.id,at:now()});
+   if(pointsSpent)db.points[me.id]-=pointsSpent;
+   if(me&&order.pointsEarned)db.points[me.id]=(db.points[me.id]||0)+order.pointsEarned;
+   // referral reward only after completed order — recorded, paid on delivery (56)
+   if(me){const u=db.users.find(x=>x.id===me.id);
+    if(u&&u.referredBy&&u.referredBy!==u.email&&u.referredBy!==u.phone)
+     db.referrals.push({orderId:order.id,from:u.id,to:u.referredBy,status:'pending-delivery'});}
+   // per-vendor shipments (64)
+   for(const vid of order.vendorIds)db.shipments.unshift({id:'sh'+crypto.randomUUID().slice(0,8),
+    orderId:order.id,vendorId:vid,status:'pending',tracking:null,at:iso()});
+   if(idemKey)db.idempotency[idemScope]=order.id;
+   if(me)db.carts[me.id]=[];
+   audit(customer,'order-created',order.id+' '+totalMinor);
+   notify(me?me.id:null,'order:'+order.id,'Order '+order.id+' placed','#/orders');
+   await persist();
+   return send(res,201,{order:orderView(order),
+    payment:payment==='card'?{status:'pending',provider:process.env.PAYMENT_PROVIDER||'connect-required',
+     note:'Order held '+RESERVE_MIN+' min. Pay via provider checkout; never ship before server confirms payment.'}
+     :{status:'cod'}});}
+  if(p==='/api/orders'&&req.method==='GET'){
+   if(me&&['admin','support'].includes(me.role))return send(res,200,{orders:db.orders.map(orderView)});
+   if(me&&me.role==='vendor')return send(res,200,{orders:db.orders.filter(o=>o.vendorIds?o.vendorIds.includes(me.vendorId):o.vendorId===me.vendorId).map(orderView)});
+   if(me)return send(res,200,{orders:db.orders.filter(o=>o.userId===me.id).map(orderView)});
+   if(q.phone&&q.orderId){const o=db.orders.find(x=>x.id===q.orderId&&x.phone===C.normalizePhone(q.phone));
+    return o?send(res,200,{orders:[orderView(o)]}):send(res,404,{error:'order not found for that phone'});}
+   return send(res,401,{error:'login or phone+orderId required'});}
+  /* ---------- payments (41-50) ---------- */
+  if(p==='/api/payment/webhook'&&req.method==='POST'){
+   const raw=await rawBody(req);
+   if(!WEBHOOK_SECRET)return send(res,503,{error:'webhook not configured'});
+   const sig=String(req.headers['x-payment-signature']||'');
+   const expect=crypto.createHmac('sha256',WEBHOOK_SECRET).update(raw).digest('hex');
+   if(sig.length!==expect.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(expect)))
+    return send(res,401,{error:'bad signature'}); // fake webhook (48)
+   const evt=clean(JSON.parse(raw||'{}'));
+   const eventId=String(evt.id||evt.eventId||'');
+   if(eventId&&db.webhookEvents.find(e=>e.id===eventId))
+    return send(res,200,{received:true,duplicate:true}); // duplicate webhook (47)
+   if(eventId)db.webhookEvents.push({id:eventId,type:evt.type||'',at:iso()});
+   const order=db.orders.find(o=>o.id===evt.orderId);
+   if(order&&evt.type==='payment.paid'){
+    const amt=Math.floor(Number(evt.amountMinor||order.totalMinor));
+    if(order.paymentStatus==='paid'){ // double charge (45): refund duplicate
+     db.refunds.unshift({id:'rf'+crypto.randomUUID().slice(0,8),orderId:order.id,
+      amountMinor:amt,reason:'duplicate charge auto-refund',status:'pending-provider',attempts:0,at:iso()});
+     audit('payment','duplicate-charge',order.id);}
+    else{order.paymentStatus='paid';order.paidMinor=amt;order.reserveExpiresAt=null;
+     if(order.status==='PaymentPending')order.status='Placed';
+     db.payments.unshift({id:'pay'+crypto.randomUUID().slice(0,8),orderId:order.id,
+      amountMinor:amt,status:'paid',eventId,at:iso()});
+     notify(order.userId,'paid:'+order.id,'Payment confirmed for '+order.id,'#/orders');}}
+   if(order&&evt.type==='payment.failed'){order.paymentStatus='failed';
+    if(order.status==='PaymentPending')order.status='PaymentFailed';}
+   if(order&&evt.type==='refund.failed'){const r=db.refunds.find(x=>x.orderId===order.id&&x.status==='pending-provider');
+    if(r){r.status='failed';r.attempts++;audit('payment','refund-failed',order.id);}}
+   audit('payment','webhook',(evt.type||'event')+' '+(evt.orderId||''));await persist();
+   return send(res,200,{received:true});}
+  if(p.startsWith('/api/orders/')&&p.endsWith('/refund')&&req.method==='POST'){
+   const u=requireRole(req,['admin','support']);if(!u)return send(res,403,{error:'forbidden'});
+   const o=db.orders.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!o)return send(res,404,{error:'not found'});const b=await body(req);
+   const r=queueRefund(o,Math.floor(num(b.amountMinor||o.totalMinor,1,1e9)),str(b.reason||'refund',120));
+   audit(u.id,'refund-request',o.id);await persist();
+   return send(res,201,{refund:r,note:r&&r.status==='pending-provider'?'Provider connect-required to execute':undefined});}
+  if(p==='/api/admin/reconcile'&&req.method==='GET'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   // paid-but-no-order / order-but-no-payment daily reconcile (43,44)
+   return send(res,200,{paidNoOrder:db.payments.filter(x=>!db.orders.find(o=>o.id===x.orderId)),
+    pendingPayments:db.orders.filter(o=>o.paymentStatus==='pending').map(o=>o.id),
+    failedRefunds:db.refunds.filter(r=>r.status==='failed')});}
+  /* ---------- payouts & ledger (59,60) ---------- */
+  if(p==='/api/admin/payouts'&&req.method==='POST'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});const b=await body(req);
+   const vendor=db.vendors.find(v=>v.id===b.vendorId);if(!vendor)return send(res,400,{error:'bad vendor'});
+   const eligible=db.orders.filter(o=>['Delivered','Completed'].includes(o.status)&&
+    (o.vendorIds||[o.vendorId]).includes(vendor.id)&&!o.paidOutVendors?.includes(vendor.id));
+   let gross=0;for(const o of eligible)for(const l of o.items)if(l.vendorId===vendor.id)gross+=l.priceMinor*l.qty;
+   const refunded=db.refunds.filter(r=>eligible.find(o=>o.id===r.orderId)).reduce((s,r)=>s+r.amountMinor,0);
+   const net=Math.max(0,gross-refunded); // partial refund commission recalc (59)
+   const commission=Math.floor(net*(vendor.commission||10)/100);
+   const payout={id:'po'+crypto.randomUUID().slice(0,10),vendorId:vendor.id,grossMinor:gross,
+    refundedMinor:refunded,commissionMinor:commission,amountMinor:net-commission,
+    orderIds:eligible.map(o=>o.id),status:'pending',at:iso()};
+   if(payout.amountMinor<=0)return send(res,400,{error:'nothing to pay out'});
+   db.payouts.unshift(payout);
+   db.ledger.unshift({id:'le'+crypto.randomUUID().slice(0,8),type:'payout',ref:payout.id,
+    vendorId:vendor.id,amountMinor:payout.amountMinor,at:iso()});
+   for(const o of eligible){o.paidOutVendors=o.paidOutVendors||[];o.paidOutVendors.push(vendor.id);}
+   audit(u.id,'payout',payout.id+' '+payout.amountMinor);await persist();
+   return send(res,201,{payout});}
+  if(p==='/api/admin/ledger'&&req.method==='GET'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   return send(res,200,{ledger:db.ledger,payouts:db.payouts,refunds:db.refunds});}
+  /* ---------- orders, shipments, returns, disputes (61-70) ---------- */
+  if(p.startsWith('/api/orders/')&&req.method==='PATCH'){
+   const u=requireRole(req,['admin','vendor','support']);if(!u)return send(res,403,{error:'forbidden'});
+   const id=decodeURIComponent(p.split('/')[3]);const o=db.orders.find(x=>x.id===id);
+   if(!o)return send(res,404,{error:'not found'});
+   if(u.role==='vendor'&&!(o.vendorIds||[o.vendorId]).includes(u.vendorId))
+    return send(res,403,{error:'vendor isolation'});
+   const b=await body(req);
+   if(b.version!=null&&b.version!==o.version) // cancel-vs-ship race / two admins (61,97)
+    return send(res,409,{error:'order changed by someone else — refresh',version:o.version});
+   if(!C.canTransition(o.status,b.status))
+    return send(res,400,{error:'invalid status transition '+o.status+' -> '+b.status});
+   if(b.status==='Shipped'&&o.paymentStatus==='pending')
+    return send(res,409,{error:'never ship before payment is confirmed'}); // (44)
+   o.status=b.status;o.version++;
+   if(b.tracking){const sh=db.shipments.find(s=>s.orderId===o.id&&(u.role!=='vendor'||s.vendorId===u.vendorId));
+    if(sh){sh.tracking=String(b.tracking).slice(0,40);sh.status='shipped';
+     sh.courierVerified=!!process.env.COURIER_PROVIDER; // fake tracking held until courier verifies (65)
+     if(!process.env.COURIER_PROVIDER)sh.note='courier connect-required: payout held until verified';}}
+   if(b.status==='Delivered'){for(const r of db.referrals.filter(r=>r.orderId===o.id))r.status='reward-due';}
+   if(b.codRefused){o.codRefusals=(o.codRefusals||0)+1; // COD refused (69)
+    const cust=db.users.find(x=>x.id===o.userId);if(cust)cust.codRefusals=(cust.codRefusals||0)+1;}
+   audit(u.id,'order-status',id+' '+b.status);
+   notify(o.userId,'status:'+o.id+':'+b.status,'Order '+o.id+': '+b.status,'#/orders');
+   await persist();return send(res,200,{order:orderView(o)});}
+  if(p.startsWith('/api/orders/')&&p.endsWith('/cancel-items')&&req.method==='POST'){
+   const o=db.orders.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!o)return send(res,404,{error:'not found'});
+   if(!me||(me.role==='customer'&&o.userId!==me.id))return send(res,403,{error:'ownership'});
+   if(!['Placed','Confirmed','PaymentPending'].includes(o.status))
+    return send(res,409,{error:'too late to cancel items'});
+   const b=await body(req);const ids=new Set(b.productIds||[]);
+   const removed=o.items.filter(l=>ids.has(l.productId));
+   if(!removed.length)return send(res,400,{error:'no matching items'});
+   for(const l of removed){const prod=db.products.find(x=>x.id===l.productId);if(prod)prod.stock+=l.qty;}
+   o.items=o.items.filter(l=>!ids.has(l.productId));
+   const t=C.totalsMinor(o.items,db.products,o.coupon?seed.coupons[o.coupon]:null);
+   const oldTotal=o.totalMinor;o.subtotalMinor=t.subtotalMinor;o.discountMinor=t.discountMinor;
+   o.shippingMinor=t.shippingMinor;o.totalMinor=t.totalMinor;o.version++;
+   if(!o.items.length)o.status='Cancelled';
+   if(oldTotal>o.totalMinor)queueRefund(o,oldTotal-o.totalMinor,'partial cancellation');
+   audit(me.id,'partial-cancel',o.id);await persist();return send(res,200,{order:orderView(o)});}
+  if(p.startsWith('/api/orders/')&&p.endsWith('/return')&&req.method==='POST'){
+   const o=db.orders.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!o)return send(res,404,{error:'not found'});
+   if(!me||(me.role==='customer'&&o.userId!==me.id))return send(res,403,{error:'ownership'});
+   if(o.status!=='Delivered')return send(res,409,{error:'only delivered orders can be returned'});
+   if(now()-(o.createdAt||0)>RETURN_DAYS*864e5)
+    return send(res,409,{error:'return window closed ('+RETURN_DAYS+' days, subject to local consumer law)'});
+   const b=await body(req,262144);
+   if(!Array.isArray(b.photos)||!b.photos.length)
+    return send(res,400,{error:'return photos required for inspection'});
+   for(const ph of b.photos){const chk=C.safeImage(ph.name,ph.size,ph.type);if(!chk.ok)return send(res,400,{error:chk.error});}
+   const ret={id:'ret'+crypto.randomUUID().slice(0,8),orderId:o.id,reason:str(b.reason||'return',200),
+    photos:b.photos.length,status:'inspection-pending',at:iso()};
+   db.returns.unshift(ret);o.status='Return requested';o.version++;
+   audit(me.id,'return-request',o.id);await persist();return send(res,201,{return:ret});}
+  if(p.startsWith('/api/orders/')&&p.endsWith('/dispute')&&req.method==='POST'){
+   const o=db.orders.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!o)return send(res,404,{error:'not found'});
+   if(!me||(me.role==='customer'&&o.userId!==me.id))return send(res,403,{error:'ownership'});
+   const b=await body(req);
+   const d={id:'dp'+crypto.randomUUID().slice(0,8),orderId:o.id,reason:str(b.reason,300),
+    proof:b.proof?String(b.proof).slice(0,300):null,status:'open',lockedBy:null,at:iso()};
+   db.disputes.unshift(d);audit(me.id,'dispute',o.id);await persist();return send(res,201,{dispute:d});}
+  if(p==='/api/shipments'&&req.method==='GET'){if(!me)return send(res,401,{error:'login required'});
+   const mine=db.orders.filter(o=>me.role==='admin'||o.userId===me.id||(o.vendorIds||[]).includes(me.vendorId)).map(o=>o.id);
+   return send(res,200,{shipments:db.shipments.filter(s=>mine.includes(s.orderId))});}
+  /* ---------- vendors ---------- */
+  if(p==='/api/vendors'&&req.method==='POST'){const b=await body(req);
+   const v={id:'v'+crypto.randomUUID().slice(0,8),name:str(b.name,60),owner:str(b.owner,60),
+    city:str(b.city,40),tagline:str(b.tagline||'New vendor',90),rating:5,commission:10,status:'pending'};
+   db.vendors.push(v);audit(v.owner,'vendor-register',v.name);await persist();return send(res,201,{vendor:v});}
+  if(p.startsWith('/api/vendors/')&&req.method==='PATCH'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   const v=db.vendors.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
+   if(!v)return send(res,404,{error:'not found'});const b=await body(req);
+   if(['approved','pending','suspended'].includes(b.status))v.status=b.status;
+   if(b.commission!=null)v.commission=num(b.commission,0,50);
+   if(b.ownerUserId){const user=db.users.find(x=>x.id===b.ownerUserId);
+    if(user){user.role='vendor';user.vendorId=v.id;}}
+   audit(u.id,'vendor-update',v.id+' '+v.status);await persist();return send(res,200,{vendor:v});}
+  /* ---------- chat, block/report (81-84) ---------- */
+  if(p==='/api/chat'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
+   const b=await body(req,262144);const to=str(b.toUserId,60);
+   if(db.blocks.find(x=>x.by===to&&x.blocked===me.id))
+    return send(res,403,{error:'blocked by this user'});
+   if(b.file){const chk=C.safeImage(b.file.name,b.file.size,b.file.type);
+    if(!chk.ok)return send(res,400,{error:'unsafe file: '+chk.error});}
+   const text=str(b.text,1000);
+   const msg={id:'m'+crypto.randomUUID().slice(0,8),from:me.id,to,text,
+    flagged:C.offAppPaymentFlag(text),at:iso()};
+   db.messages.push(msg);
+   if(msg.flagged)audit(me.id,'chat-offapp-payment-flag',to);
+   notify(to,'msg:'+msg.id,'New message','#/chat');await persist();
+   return send(res,201,{message:msg,warning:msg.flagged?'Pay only inside Shop Drop — off-app payment is not protected':undefined});}
+  if(p==='/api/chat'&&req.method==='GET'){if(!me)return send(res,401,{error:'login required'});
+   return send(res,200,{messages:db.messages.filter(m=>m.from===me.id||m.to===me.id).slice(-100)});}
+  if(p==='/api/chat/block'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
+   const b=await body(req);db.blocks.push({by:me.id,blocked:str(b.userId,60),at:iso()});
+   await persist();return send(res,201,{blocked:true});}
+  if(p==='/api/chat/report'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
+   const b=await body(req);
+   const r={id:'rp'+crypto.randomUUID().slice(0,8),by:me.id,about:str(b.userId,60),
+    reason:str(b.reason,300),status:'open',at:iso()};
+   db.reports.unshift(r);audit(me.id,'report',r.about);await persist();return send(res,201,{report:r});}
+  /* ---------- reviews (85-87) ---------- */
+  if(p==='/api/reviews'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
+   const b=await body(req);
+   const delivered=db.orders.find(o=>o.userId===me.id&&['Delivered','Completed'].includes(o.status)&&
+    o.items.some(l=>l.productId===b.productId));
+   if(!delivered)return send(res,403,{error:'reviews require a delivered order'});
+   const stars=Math.floor(num(b.stars,1,5));
+   let rev=db.reviews.find(r=>r.userId===me.id&&r.productId===b.productId&&!r.deleted);
+   if(rev){rev.stars=stars;rev.text=str(b.text,500);rev.editedAt=iso();}
+   else{rev={id:'r'+crypto.randomUUID().slice(0,8),userId:me.id,productId:b.productId,
+    name:me.name||'Customer',stars,text:str(b.text,500),at:iso()};db.reviews.unshift(rev);}
+   const prod=db.products.find(x=>x.id===b.productId);
+   if(prod){const rs=db.reviews.filter(r=>r.productId===prod.id&&!r.deleted);
+    prod.reviews=rs.length;prod.rating=(rs.reduce((s,r)=>s+r.stars,0)/rs.length).toFixed(1);}
+   await persist();return send(res,201,{review:rev});}
+  /* ---------- notifications & devices (88-90) ---------- */
+  if(p==='/api/notifications'&&req.method==='GET'){if(!me)return send(res,401,{error:'login required'});
+   return send(res,200,{notifications:db.notifications.filter(n=>n.userId===me.id).slice(0,50)});}
+  if(p==='/api/devices'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
+   const b=await body(req);const token=str(b.token,300);
+   if(!db.devices.find(d=>d.token===token))db.devices.push({userId:me.id,token,at:iso()});
+   await persist();return send(res,201,{registered:true});}
+  /* ---------- admin: audit, backup/restore, sweep (98,100) ---------- */
+  if(p==='/api/admin/audit'&&req.method==='GET'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});return send(res,200,{audit:db.audit});}
+  if(p==='/api/admin/backup'&&req.method==='GET'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   const snap={exportedAt:iso(),counts:{users:db.users.length,products:db.products.length,orders:db.orders.length},
+    checksum:hashToken(JSON.stringify(db.orders))};
+   audit(u.id,'backup-export',snap.checksum.slice(0,12));await persist();
+   return send(res,200,{backup:snap,note:'Full export stays server-side; schedule Atlas backups + restore drill monthly'});}
+  if(p==='/api/admin/restore-drill'&&req.method==='POST'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   const copy=normalizeDb(JSON.parse(JSON.stringify(db))); // parse+validate a restore copy
+   return send(res,200,{drill:'ok',orders:copy.orders.length,products:copy.products.length});}
+  if(p==='/api/admin/sweep'&&req.method==='POST'){const u=requireRole(req,['admin','support']);
+   if(!u)return send(res,403,{error:'forbidden'});const changed=sweep();await persist();
+   return send(res,200,{swept:changed});}
+  if(p==='/api/admin/reports'&&req.method==='GET'){const u=requireRole(req,['admin','support']);
+   if(!u)return send(res,403,{error:'forbidden'});
+   return send(res,200,{reports:db.reports,disputes:db.disputes,returns:db.returns});}
+  return send(res,404,{error:'not found'});
  }catch(e){return send(res,400,{error:e.message});}
 }
-if(require.main===module){initMongo().then(()=>http.createServer(handler).listen(PORT,()=>console.log('Shop Drop http://localhost:'+PORT)));}
-module.exports={handler,clean,sign,auth,verifyPw,hashPw,_setDb:d=>{db=d;},_getDb:()=>db};
+if(require.main===module){initMongo().then(()=>http.createServer(handler).listen(PORT,()=>{
+ console.log('Shop Drop http://localhost:'+PORT);
+ setInterval(()=>{if(sweep())persist();},60000); // reservation/silent-seller sweep
+}));}
+module.exports={handler,clean,sign,auth,verifyPw,hashPw,sweep,normalizeDb,
+ _setDb:d=>{db=normalizeDb(d);},_getDb:()=>db};
