@@ -1,0 +1,1 @@
+{"name":"shopdrop-veltrix","version":"1.0.0","private":true,"description":"Shop Drop multi-vendor ecommerce MVP by Veltrix Solutions","main":"server.js","scripts":{"start":"node server.js","test":"node --test tests/shopdrop.test.js"},"engines":{"node":">=18"},"dependencies":{"mongodb":"^6.12.0"},"license":"MIT"}

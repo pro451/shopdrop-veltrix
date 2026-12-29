@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop Drop — Multi-vendor marketplace | Veltrix Solutions</title>
+<meta name="description" content="Shop Drop by Veltrix Solutions: multi-vendor ecommerce with vendors, cart, coupons, COD, order tracking, returns and reviews.">
+<link rel="stylesheet" href="styles.css?v=1"></head><body>
+<header><a class="logo" href="#/"><span class="mark">S</span> Shop&nbsp;Drop</a>
+<nav><a href="#/">Shop</a><a href="#/vendors">Vendors</a><a href="#/sell">Sell</a><a href="#/orders">Track order</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a></nav>
+<div class="head-actions"><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
+
+<section class="hero"><div><p class="eyebrow">SHOP DROP · QATAR</p><h1>One drop.<br>Every shop.</h1><p class="sub">Local vendors, honest prices, cash on delivery. Built by Veltrix Solutions.</p>
+<div class="searchbar"><input id="search" placeholder="Search dates, earbuds, abaya…"><select id="category"><option>All</option><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option></select><select id="sort"><option value="">Featured</option><option value="low">Price ↑</option><option value="high">Price ↓</option><option value="rating">Top rated</option></select></div>
+<p class="hint">Coupons: <b>SHOP10</b> 10% over QAR 100 · <b>FIRST15</b> 15% over QAR 200 · free shipping over QAR 200</p></div>
+<div class="hero-card"><h3>Live marketplace</h3><div class="kpis"><div><b id="kProducts">30</b><span>products</span></div><div><b id="kVendors">3</b><span>vendors</span></div><div><b id="kOrders">1</b><span>orders</span></div></div><p>Vendor commission, payouts, returns and reviews — all in one dashboard.</p><a class="primary btn" href="#/sell">Become a vendor</a></div></section>
+
+<main id="view"></main>
+
+<aside id="drawer" class="drawer" aria-hidden="true"><button class="close" id="drawerClose">×</button><div id="drawerBody"></div></aside>
+<div id="authModal" class="modal" hidden><div class="modal-card"><button class="close" id="authClose">×</button><h2>Sign in to Shop Drop</h2><p>GitHub, Google or email with Clerk. Demo works without an account.</p>
+<button class="auth-btn" data-clerk-provider="oauth_github">Continue with GitHub</button>
+<button class="auth-btn" data-clerk-provider="oauth_google">Continue with Google</button>
+<button class="auth-btn" data-clerk-provider="email">Continue with email</button>
+<hr><label>Name<input id="demoName" placeholder="Your name"></label><button class="primary wide" id="demoLogin">Continue as demo customer</button></div></div>
+
+<a class="whatsapp" id="waLink" target="_blank" rel="noopener" href="https://wa.me/?text=Hi%20Shop%20Drop%2C%20I%20need%20help%20with%20my%20order">WhatsApp us</a>
+<footer><b>Shop Drop</b> by Hanshik Raj Nagula, Founder of Veltrix Solutions · Demo data — replace vendors, products, payment link and WhatsApp number before launch. <a href="#/legal">Privacy · Terms · Returns</a></footer>
+<script src="data.js?v=1"></script><script src="store.js?v=1"></script><script src="clerk.js?v=1"></script><script src="app.js?v=1"></script>
+</body></html>
