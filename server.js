@@ -8,7 +8,7 @@
    In-process handler is single-writer per instance: stock/coupon/payout
    mutations are atomic within a request; multi-instance needs DB transactions. */
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const seed=require('./data.js'),S=require('./store.js'),C=require('./core.js');
+const S=require('./store.js'),C=require('./core.js');
 const ROOT=__dirname,PORT=process.env.PORT||8790;
 const SECRET=process.env.AUTH_SECRET||'';
 const WEBHOOK_SECRET=process.env.PAYMENT_WEBHOOK_SECRET||'';
@@ -17,12 +17,25 @@ const DB_FILE=process.env.DATA_FILE||path.join(ROOT,'data','db.json');
 const SUPPORTED_AREAS=['Doha','Lusail','Al Wakrah','Al Rayyan','Al Khor','Umm Salal','Mesaieed','Al Daayen'];
 const RETURN_DAYS=14,RESERVE_MIN=15,OTP_MIN=5,RESET_MIN=30,SELLER_SILENT_HOURS=48;
 let db=null,mongo=null;
-function freshDb(){return{vendors:structuredClone(seed.vendors),products:structuredClone(seed.products),
- orders:structuredClone(seed.orders),reviews:structuredClone(seed.reviews),users:[],audit:[],
+/* REAL APP: empty marketplace. No seed/demo catalogue, vendors, orders or
+   coupons ever. Admin is invite-only / env-seeded by Veltrix (below). */
+const SEED_VENDOR_IDS=['v1','v2','v3'],SEED_ORDER_IDS=['SD-1001'],SEED_REVIEW_IDS=['r1','r2'];
+function freshDb(){return{vendors:[],products:[],orders:[],reviews:[],users:[],audit:[],
+ coupons:{},invites:[],meta:{realApp:true,version:'3.0.0'},
  otps:[],resets:[],carts:{},payments:[],refunds:[],couponUses:[],points:{},payouts:[],ledger:[],
  shipments:[],returns:[],disputes:[],chats:[],messages:[],blocks:[],reports:[],notifications:[],
  devices:[],webhookEvents:[],idempotency:{},referrals:[]};}
-function normalizeDb(d){const f=freshDb();for(const k of Object.keys(f))if(d[k]==null)d[k]=f[k];
+function normalizeDb(d){const hadRealMeta=!!(d.meta&&d.meta.realApp);const f=freshDb();for(const k of Object.keys(f))if(d[k]==null)d[k]=f[k];
+ /* One-time purge of the old demo seed from any existing DB (local/Mongo):
+    seed vendors/products/order/reviews/coupons are deleted, real rows kept. */
+ if(!hadRealMeta){
+  d.products=d.products.filter(x=>!SEED_VENDOR_IDS.includes(x.vendorId)&&!/^p([1-9]|[12][0-9]|30)$/.test(x.id));
+  d.vendors=d.vendors.filter(x=>!SEED_VENDOR_IDS.includes(x.id));
+  d.orders=d.orders.filter(x=>!SEED_ORDER_IDS.includes(x.id));
+  d.reviews=d.reviews.filter(x=>!SEED_REVIEW_IDS.includes(x.id));
+  for(const c of ['SHOP10','FIRST15','FREESHIP'])delete d.coupons[c];
+  d.meta={realApp:true,version:'3.0.0',purgedDemoAt:new Date().toISOString()};}
+ ensureAdminSeed(d);
  d.products.forEach(p=>{if(p.priceMinor==null)p.priceMinor=C.toMinor(p.price);p.deleted=!!p.deleted;
   p.image=p.image||null;p.variants=p.variants||null;});
  d.orders.forEach(o=>{if(o.totalMinor==null)o.totalMinor=C.toMinor(o.total||0);o.version=o.version||1;
@@ -75,13 +88,28 @@ function auth(req){const h=req.headers.authorization||'';if(!h.startsWith('Beare
  if(sig.length!==expect.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(expect)))return null;
  try{const p=JSON.parse(Buffer.from(body,'base64url').toString());return p.exp>now()?p:null;}catch(e){return null;}}
 function requireRole(req,roles){const u=auth(req);return u&&roles.includes(u.role)?u:null;}
-function publicUser(u){return{id:u.id,name:u.name,email:u.email,phone:u.phone||null,role:u.role,vendorId:u.vendorId||null};}
+function publicUser(u){const v=u.vendorId&&db?db.vendors.find(x=>x.id===u.vendorId):null;
+ return{id:u.id,name:u.name,email:u.email,phone:u.phone||null,role:u.role,
+  accountType:u.role==='vendor'?'seller':u.role==='customer'?'buyer':u.role,
+  vendorId:u.vendorId||null,vendorStatus:v?v.status:null,storeName:v?v.name:null};}
+/* Admin created ONLY by Veltrix: env seed (ADMIN_EMAIL+ADMIN_PASSWORD, set in
+   Vercel by Veltrix when selling) or an invite issued by an existing admin.
+   Public registration can never create admin/support. */
+function ensureAdminSeed(d){
+ const email=(process.env.ADMIN_EMAIL||'').trim().toLowerCase(),pw=process.env.ADMIN_PASSWORD||'';
+ if(!email||pw.length<10)return;
+ let u=d.users.find(x=>x.email===email);
+ if(!u){u={id:'u'+crypto.randomUUID(),name:(process.env.ADMIN_NAME||'Shop Drop Admin').slice(0,60),
+  email,phone:null,role:'admin',vendorId:null,pw:hashPw(pw),failed:0,lockedUntil:0,createdAt:now()};
+  d.users.push(u);}
+ else if(u.role!=='admin'){u.role='admin';u.vendorId=null;}
+}
 const hits=new Map();
 function rateLimited(req,route,limit){const key=(req.socket.remoteAddress||'?')+route;const t=now();
  const arr=(hits.get(key)||[]).filter(x=>t-x<60000);arr.push(t);hits.set(key,arr);return arr.length>(limit||120);}
 const MIME={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json',
  '.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
-const STATIC=new Set(['index.html','styles.css','app.js','data.js','store.js','core.js','clerk.js',
+const STATIC=new Set(['index.html','styles.css','app.js','data.js','store.js','core.js',
  'logo.svg','README.md','manifest.webmanifest','sw.js','icon.svg','offline.html']);
 function headers(req,res){const origin=req.headers.origin;
  if(origin&&ALLOWED_ORIGINS.includes(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
@@ -131,9 +159,9 @@ async function handler(req,res){headers(req,res);loadDb();
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
  try{
   if(p==='/health'){if(sweep())await persist();
-   return send(res,200,{ok:true,service:'shopdrop',version:'2.0.0',serverTime:iso(),
+   return send(res,200,{ok:true,service:'shopdrop',version:'3.0.0',serverTime:iso(),
     database:mongo?'mongodb':'local-json',persistent:true,products:db.products.filter(x=>!x.deleted).length,
-    vendors:db.vendors.length,orders:db.orders.length,
+    vendors:db.vendors.filter(v=>v.status==='approved').length,pendingSellers:db.vendors.filter(v=>v.status==='pending').length,orders:db.orders.length,empty:db.products.filter(x=>!x.deleted).length===0,
     providers:{otp:!!process.env.OTP_PROVIDER,payment:!!process.env.PAYMENT_PROVIDER,courier:!!process.env.COURIER_PROVIDER}});}
   if(!p.startsWith('/api/')){
    const name=p==='/'?'index.html':decodeURIComponent(p.slice(1));
@@ -148,15 +176,52 @@ async function handler(req,res){headers(req,res);loadDb();
   /* ---------- accounts (1-10) ---------- */
   if(p==='/api/auth/register'&&req.method==='POST'){const b=await body(req);
    const email=C.normalizeEmail(b.email),phone=C.normalizePhone(b.phone);
+   /* Separate Buyer / Seller signup. Admin/support: invite-only, never public. */
+   const type=String(b.accountType||b.type||'').toLowerCase();
+   const wantRole=String(b.role||'').toLowerCase();
+   let role=null;
+   if(type==='buyer'||wantRole==='customer')role='customer';
+   else if(type==='seller'||wantRole==='vendor')role='vendor';
+   else if(type==='admin'||type==='support'||wantRole==='admin'||wantRole==='support'){
+    const inv=b.inviteToken?db.invites.find(i=>i.hash===hashToken(String(b.inviteToken))&&!i.used&&now()<i.expiresAt):null;
+    if(!inv)return send(res,403,{error:'Admin accounts are invite-only, created by Veltrix Solutions. Public admin signup is disabled.',code:'admin-invite-only'});
+    role=inv.role;inv.used=true;inv.usedBy=email;}
+   else if(!type&&!wantRole)role='customer'; // default buyer
+   else return send(res,400,{error:'choose accountType: buyer or seller'});
    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return send(res,400,{error:'bad email'});
    if(typeof b.password!=='string'||b.password.length<10)return send(res,400,{error:'password min 10 chars'});
    if(db.users.find(u=>u.email===email||(phone&&u.phone===phone)))
     return send(res,409,{error:'account exists — log in or reset password',code:'duplicate'});
+   let vendor=null;
+   if(role==='vendor'){ // seller application: pending until admin approves
+    vendor={id:'v'+crypto.randomUUID().slice(0,8),name:str(b.storeName||b.shopName,60),
+     owner:str(b.name,60),city:str(b.city,40),tagline:str(b.tagline||'New Shop Drop seller',90),
+     rating:null,reviews:0,commission:10,status:'pending',ownerEmail:email,createdAt:now()};}
    const user={id:'u'+crypto.randomUUID(),name:str(b.name,60),email,phone:phone||null,
-    role:'customer',vendorId:null,pw:hashPw(b.password),failed:0,lockedUntil:0,createdAt:now(),
+    role,vendorId:vendor?vendor.id:null,pw:hashPw(b.password),failed:0,lockedUntil:0,createdAt:now(),
     referredBy:b.referralCode&&b.referralCode!==email?String(b.referralCode).slice(0,60):null};
-   db.users.push(user);audit(email,'register','customer');await persist();
-   return send(res,201,{token:sign({id:user.id,role:user.role,vendorId:null}),user:publicUser(user)});}
+   if(vendor){vendor.ownerUserId=user.id;db.vendors.push(vendor);}
+   db.users.push(user);audit(email,'register',role+(vendor?' pending-approval':''));await persist();
+   return send(res,201,{token:sign({id:user.id,role:user.role,vendorId:user.vendorId}),user:publicUser(user),
+    vendor:vendor||undefined,
+    message:role==='vendor'?'Seller account created. Your store is pending admin approval — you can add products once approved.':undefined});}
+  if(p==='/api/admin/invite'&&req.method==='POST'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'admin only'});const b=await body(req);
+   const role=['admin','support'].includes(b.role)?b.role:'support';
+   const token=crypto.randomBytes(24).toString('base64url');
+   db.invites.push({hash:hashToken(token),role,createdBy:u.id,expiresAt:now()+7*864e5,used:false});
+   audit(u.id,'admin-invite-created',role);await persist();
+   return send(res,201,{inviteToken:token,role,expiresInDays:7,
+    note:'Give this token to the invited person only. Single use.'});}
+  if(p==='/api/admin/coupons'&&req.method==='POST'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'admin only'});const b=await body(req);
+   const code=str(b.code,24).toUpperCase();
+   db.coupons[code]={code,pct:Math.floor(num(b.pct||0,0,90)),min:num(b.min||0,0,100000),
+    freeShip:!!b.freeShip,active:b.active!==false,
+    expiresAt:b.expiresAt?Date.parse(b.expiresAt):now()+365*864e5};
+   audit(u.id,'coupon-create',code);await persist();return send(res,201,{coupon:db.coupons[code]});}
+  if(p==='/api/admin/coupons'&&req.method==='GET'){const u=requireRole(req,['admin']);
+   if(!u)return send(res,403,{error:'admin only'});return send(res,200,{coupons:Object.values(db.coupons)});}
   if(p==='/api/auth/login'&&req.method==='POST'){const b=await body(req);
    const id=C.normalizeEmail(b.email||b.identifier),phone=C.normalizePhone(b.identifier||b.phone);
    const user=db.users.find(u=>u.email===id||(phone&&u.phone===phone));
@@ -213,7 +278,7 @@ async function handler(req,res){headers(req,res);loadDb();
    audit(me.id,'account-deleted','');await persist();return send(res,200,{deleted:true});}
   /* ---------- search & products (11-20) ---------- */
   if(p==='/api/products'&&req.method==='GET'){
-   const all=db.products.filter(x=>!x.deleted);
+   const all=db.products.filter(x=>!x.deleted&&db.vendors.find(v=>v.id===x.vendorId&&v.status==='approved'));
    let list=all.filter(x=>{
     if(q.search&&!(x.name+' '+x.category+' '+(x.desc||'')).toLowerCase().includes(String(q.search).toLowerCase()))return false;
     if(q.category&&q.category!=='All'&&x.category!==q.category)return false;
@@ -225,7 +290,7 @@ async function handler(req,res){headers(req,res);loadDb();
     q.sort==='rating'?x=>parseFloat(x.rating):x=>-(x.reviews||0);
    const page=C.paginate(list,{limit:+q.limit||20,cursor:q.cursor,key:keyFn,desc:q.sort==='high'||q.sort==='rating'});
    const popular=all.slice().sort((a,b)=>(b.reviews||0)-(a.reviews||0)).slice(0,6).map(productView);
-   return send(res,200,{products:page.items.map(productView),vendors:db.vendors,nextCursor:page.nextCursor,
+   return send(res,200,{products:page.items.map(productView),vendors:db.vendors.filter(v=>v.status==='approved'),nextCursor:page.nextCursor,
     total:page.total,empty:page.total===0,suggestions:page.total===0?popular:undefined,
     hint:page.total===0?'No results — try removing filters':undefined});}
   if(p.startsWith('/api/products/')&&req.method==='GET'){
@@ -237,14 +302,17 @@ async function handler(req,res){headers(req,res);loadDb();
   if(p==='/api/products'&&req.method==='POST'){const u=requireRole(req,['admin','vendor']);
    if(!u)return send(res,403,{error:'forbidden'});const b=await body(req,262144);
    const vendorId=u.role==='admin'?str(b.vendorId,40):u.vendorId;
-   if(!vendorId||!db.vendors.find(v=>v.id===vendorId))return send(res,400,{error:'bad vendor'});
+   const vendor=db.vendors.find(v=>v.id===vendorId);
+   if(!vendor)return send(res,400,{error:'bad vendor'});
+   if(vendor.status!=='approved')
+    return send(res,403,{error:'seller store is '+vendor.status+' — admin approval required before adding products',code:'seller-not-approved'});
    if(b.image){const chk=C.safeImage(b.image.name,b.image.size,b.image.type);
     if(!chk.ok)return send(res,400,{error:chk.error});}
    const priceMinor=b.priceMinor!=null?Math.floor(num(b.priceMinor,1,1e9)):C.toMinor(num(b.price,1,100000));
    const prod={id:'p'+crypto.randomUUID().slice(0,8),name:C.truncate(str(b.name,120),70),
     category:str(b.category,30),priceMinor,price:C.fromMinor(priceMinor),
-    oldPrice:Math.round(C.fromMinor(priceMinor)*1.2),vendorId,
-    stock:Math.floor(num(b.stock,0,100000)),rating:'5.0',reviews:0,emoji:'🛍️',
+    oldPrice:b.oldPrice?num(b.oldPrice,0,100000):null,vendorId,
+    stock:Math.floor(num(b.stock,0,100000)),rating:null,reviews:0,emoji:String(b.emoji||'🛍️').slice(0,4),
     image:b.image&&b.image.url?String(b.image.url).slice(0,500):null,
     variants:Array.isArray(b.variants)?b.variants.slice(0,20):null,
     desc:str(b.desc||'Vendor product.',500),deleted:false};
@@ -304,7 +372,7 @@ async function handler(req,res){headers(req,res);loadDb();
     return send(res,403,{error:'sellers cannot buy their own items',flagged:true});
    // coupon: server time, per-account use, atomic redeem in this request (51-54)
    let coupon=null;const code=String(b.coupon||'').trim().toUpperCase();
-   if(code){coupon=seed.coupons[code]||null;
+   if(code){coupon=db.coupons[code]||null;
     if(!coupon)return send(res,400,{error:'unknown coupon'});
     if(coupon.expiresAt&&now()>coupon.expiresAt)return send(res,400,{error:'coupon expired'});
     const who=me?me.id:phone;
@@ -461,7 +529,7 @@ async function handler(req,res){headers(req,res);loadDb();
    if(!removed.length)return send(res,400,{error:'no matching items'});
    for(const l of removed){const prod=db.products.find(x=>x.id===l.productId);if(prod)prod.stock+=l.qty;}
    o.items=o.items.filter(l=>!ids.has(l.productId));
-   const t=C.totalsMinor(o.items,db.products,o.coupon?seed.coupons[o.coupon]:null);
+   const t=C.totalsMinor(o.items,db.products,o.coupon?db.coupons[o.coupon]:null);
    const oldTotal=o.totalMinor;o.subtotalMinor=t.subtotalMinor;o.discountMinor=t.discountMinor;
    o.shippingMinor=t.shippingMinor;o.totalMinor=t.totalMinor;o.version++;
    if(!o.items.length)o.status='Cancelled';
@@ -494,18 +562,31 @@ async function handler(req,res){headers(req,res);loadDb();
    const mine=db.orders.filter(o=>me.role==='admin'||o.userId===me.id||(o.vendorIds||[]).includes(me.vendorId)).map(o=>o.id);
    return send(res,200,{shipments:db.shipments.filter(s=>mine.includes(s.orderId))});}
   /* ---------- vendors ---------- */
-  if(p==='/api/vendors'&&req.method==='POST'){const b=await body(req);
-   const v={id:'v'+crypto.randomUUID().slice(0,8),name:str(b.name,60),owner:str(b.owner,60),
-    city:str(b.city,40),tagline:str(b.tagline||'New vendor',90),rating:5,commission:10,status:'pending'};
-   db.vendors.push(v);audit(v.owner,'vendor-register',v.name);await persist();return send(res,201,{vendor:v});}
+  if(p==='/api/vendors'&&req.method==='POST'){ // logged-in buyer applies to sell
+   if(!me)return send(res,401,{error:'create a seller account first — seller signup is separate from buyer signup'});
+   const user=db.users.find(x=>x.id===me.id);
+   if(!user)return send(res,401,{error:'login required'});
+   if(user.vendorId)return send(res,409,{error:'you already have a store',vendorId:user.vendorId});
+   const b=await body(req);
+   const v={id:'v'+crypto.randomUUID().slice(0,8),name:str(b.name||b.storeName,60),owner:user.name,
+    city:str(b.city,40),tagline:str(b.tagline||'New Shop Drop seller',90),rating:null,reviews:0,
+    commission:10,status:'pending',ownerUserId:user.id,ownerEmail:user.email,createdAt:now()};
+   db.vendors.push(v);user.role='vendor';user.vendorId=v.id;
+   audit(user.email,'seller-apply',v.name);await persist();
+   return send(res,201,{vendor:v,message:'Store pending admin approval.'});}
+  if(p==='/api/vendors'&&req.method==='GET'){
+   const list=me&&me.role==='admin'?db.vendors:db.vendors.filter(v=>v.status==='approved');
+   return send(res,200,{vendors:list,empty:list.length===0});}
   if(p.startsWith('/api/vendors/')&&req.method==='PATCH'){const u=requireRole(req,['admin']);
    if(!u)return send(res,403,{error:'forbidden'});
    const v=db.vendors.find(x=>x.id===decodeURIComponent(p.split('/')[3]));
    if(!v)return send(res,404,{error:'not found'});const b=await body(req);
    if(['approved','pending','suspended'].includes(b.status))v.status=b.status;
    if(b.commission!=null)v.commission=num(b.commission,0,50);
-   if(b.ownerUserId){const user=db.users.find(x=>x.id===b.ownerUserId);
-    if(user){user.role='vendor';user.vendorId=v.id;}}
+   const ownerId=b.ownerUserId||v.ownerUserId;
+   if(ownerId){const user=db.users.find(x=>x.id===ownerId);
+    if(user){user.role='vendor';user.vendorId=v.id;
+     notify(user.id,'vendor:'+v.id+':'+v.status,'Your store '+v.name+' is '+v.status,'#/sell');}}
    audit(u.id,'vendor-update',v.id+' '+v.status);await persist();return send(res,200,{vendor:v});}
   /* ---------- chat, block/report (81-84) ---------- */
   if(p==='/api/chat'&&req.method==='POST'){if(!me)return send(res,401,{error:'login required'});
@@ -579,5 +660,5 @@ if(require.main===module){initMongo().then(()=>http.createServer(handler).listen
  console.log('Shop Drop http://localhost:'+PORT);
  setInterval(()=>{if(sweep())persist();},60000); // reservation/silent-seller sweep
 }));}
-module.exports={handler,clean,sign,auth,verifyPw,hashPw,sweep,normalizeDb,
+module.exports={handler,clean,sign,auth,verifyPw,hashPw,sweep,normalizeDb,freshDb,ensureAdminSeed,
  _setDb:d=>{db=normalizeDb(d);},_getDb:()=>db};

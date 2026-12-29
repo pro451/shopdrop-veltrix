@@ -1,26 +1,35 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shop Drop — Multi-vendor marketplace | Veltrix Solutions</title>
-<meta name="description" content="Shop Drop by Veltrix Solutions: multi-vendor ecommerce with vendors, cart, coupons, COD, order tracking, returns and reviews.">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#14532d"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=2"></head><body>
+<meta name="description" content="Shop Drop by Veltrix Solutions: real multi-vendor marketplace. Buyers shop, sellers open a store after approval, admin is invite-only.">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=3"></head><body>
 <header><a class="logo" href="#/"><span class="mark">S</span> Shop&nbsp;Drop</a>
-<nav><a href="#/">Shop</a><a href="#/vendors">Vendors</a><a href="#/sell">Sell</a><a href="#/orders">Track order</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a><a href="#/account">Account</a><button id="installBtn" class="ghost" hidden>Install app</button></nav>
-<div class="head-actions"><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
-
-<section class="hero"><div><p class="eyebrow">SHOP DROP · QATAR</p><h1>One drop.<br>Every shop.</h1><p class="sub">Local vendors, honest prices, cash on delivery. Built by Veltrix Solutions.</p>
-<div class="searchbar"><input id="search" placeholder="Search dates, earbuds, abaya…"><select id="category"><option>All</option><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option></select><select id="sort"><option value="">Featured</option><option value="low">Price ↑</option><option value="high">Price ↓</option><option value="rating">Top rated</option></select></div>
-<p class="hint">Coupons: <b>SHOP10</b> 10% over QAR 100 · <b>FIRST15</b> 15% over QAR 200 · free shipping over QAR 200</p></div>
-<div class="hero-card"><h3>Live marketplace</h3><div class="kpis"><div><b id="kProducts">30</b><span>products</span></div><div><b id="kVendors">3</b><span>vendors</span></div><div><b id="kOrders">1</b><span>orders</span></div></div><p>Vendor commission, payouts, returns and reviews — all in one dashboard.</p><a class="primary btn" href="#/sell">Become a vendor</a></div></section>
-
-<main id="view"></main>
-
+<nav><a href="#/">Shop</a><a href="#/vendors">Sellers</a><a href="#/sell">Sell</a><a href="#/orders">My orders</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a><a href="#/account">Account</a><button id="installBtn" class="ghost" hidden>Install app</button></nav>
+<div class="row"><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
+<section class="hero"><div><p class="eyebrow">SHOP DROP · QATAR · BY VELTRIX SOLUTIONS</p><h1>One drop.<br>Every shop.</h1>
+<p class="sub">A real marketplace: buyers shop, sellers open their own store. New here? Pick your side — buyer and seller signup are separate.</p>
+<div class="row"><button class="primary big" data-auth-tab="buyer">🛒 Sign up as Buyer</button><button class="accent big" data-auth-tab="seller">🏪 Sign up as Seller</button></div>
+<div class="searchbar"><input id="search" placeholder="Search real products…"><select id="category"><option>All</option><option>Grocery</option><option>Home</option><option>Fashion</option><option>Electronics</option><option>Beauty</option><option>Sports</option><option>Other</option></select><select id="sort"><option value="">Newest</option><option value="low">Price ↑</option><option value="high">Price ↓</option><option value="rating">Top rated</option></select></div>
+<p class="hint">Cash on delivery · prices set by sellers · 🔒 admin accounts are invite-only, created by Veltrix — never public signup</p></div>
+<div class="hero-card"><h3>Live marketplace</h3><div class="kpis"><div><b id="kProducts">0</b><span>products</span></div><div><b id="kVendors">0</b><span>sellers</span></div><div><b id="kOrders">0</b><span>orders</span></div></div><p id="heroNote">Loading the real catalogue…</p><a class="primary btn" href="#/sell">Open your store</a></div></section>
+<main id="view"><section class="card empty"><span class="big-emoji">✏️</span><h2>Loading…</h2></section></main>
 <aside id="drawer" class="drawer" aria-hidden="true"><button class="close" id="drawerClose">×</button><div id="drawerBody"></div></aside>
-<div id="authModal" class="modal" hidden><div class="modal-card"><button class="close" id="authClose">×</button><h2>Sign in to Shop Drop</h2><p>GitHub, Google or email with Clerk. Your cart is kept if your session expires — log in and continue checkout.</p>
-<button class="auth-btn" data-clerk-provider="oauth_github">Continue with GitHub</button>
-<button class="auth-btn" data-clerk-provider="oauth_google">Continue with Google</button>
-<button class="auth-btn" data-clerk-provider="email">Continue with email</button>
-<hr><form id="loginForm"><label>Email<input required type="email" name="email" autocomplete="email"></label><label>Password<input required type="password" name="password" minlength="10" autocomplete="current-password"></label><button class="primary wide">Log in / create account</button><p class="hint" id="authMsg"></p></form></div></div>
-
-<a class="whatsapp" id="waLink" target="_blank" rel="noopener" href="https://wa.me/?text=Hi%20Shop%20Drop%2C%20I%20need%20help%20with%20my%20order">WhatsApp us</a>
-<footer><b>Shop Drop</b> by Hanshik Raj Nagula, Founder of Veltrix Solutions · Replace seed vendors/products, payment provider and WhatsApp number before client launch. <a href="#/legal">Privacy · Terms · Returns</a></footer>
-<script src="data.js?v=2"></script><script src="store.js?v=2"></script><script src="core.js?v=2"></script><script src="clerk.js?v=2"></script><script src="app.js?v=2"></script>
+<div id="authModal" class="modal" hidden><div class="modal-card"><button class="close" id="authClose">×</button>
+<h2 id="authTitle">Welcome to Shop Drop</h2>
+<div class="tabs"><button data-tab="buyer" class="tab">🛒 Buyer signup</button><button data-tab="seller" class="tab">🏪 Seller signup</button><button data-tab="login" class="tab">Log in</button></div>
+<p class="hint" id="authHint"></p>
+<form id="authForm">
+<label data-field="name">Your name<input name="name" maxlength="60" autocomplete="name"></label>
+<label data-field="store" hidden>Store name<input name="storeName" maxlength="60"></label>
+<label data-field="store" hidden>City<input name="city" maxlength="40" placeholder="Doha"></label>
+<label data-field="store" hidden>Store tagline<input name="tagline" maxlength="90" placeholder="What do you sell?"></label>
+<label>Email<input required type="email" name="email" autocomplete="email"></label>
+<label data-field="name">Phone (optional)<input name="phone" maxlength="20" autocomplete="tel"></label>
+<label>Password<input required type="password" name="password" minlength="10" autocomplete="current-password"></label>
+<button class="primary wide" id="authSubmit">Create buyer account</button>
+<p class="hint" id="authMsg"></p></form>
+<p class="hint">🔒 Admin / support accounts cannot be created here. Invite-only, created by Veltrix Solutions for the store owner.</p>
+</div></div>
+<a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text=Hi%20Shop%20Drop%2C%20I%20need%20help">WhatsApp us</a>
+<footer><b>Shop Drop</b> by Hanshik Raj Nagula, Founder of Veltrix Solutions · Real marketplace — catalogue added by approved sellers. <a href="#/legal">Privacy · Terms · Returns</a></footer>
+<script src="data.js?v=3"></script><script src="store.js?v=3"></script><script src="core.js?v=3"></script><script src="app.js?v=3"></script>
 </body></html>

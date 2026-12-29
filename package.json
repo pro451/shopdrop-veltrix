@@ -1,12 +1,12 @@
 {
   "name": "shopdrop-veltrix",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "Shop Drop full multi-vendor marketplace app by Veltrix Solutions",
+  "description": "Shop Drop real multi-vendor marketplace by Veltrix Solutions \u2014 empty catalogue, buyer/seller signup, invite-only admin",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/shopdrop.test.js tests/edge-cases.test.js",
+    "test": "node --test tests/shopdrop.test.js tests/edge-cases.test.js tests/real-app.test.js",
     "load": "node scripts-load-test.js"
   },
   "engines": {

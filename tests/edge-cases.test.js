@@ -1,12 +1,13 @@
 'use strict';
 /* 100 edge cases — tests per category. Numbers refer to EDGE-CASES.md */
+process.env.DATA_FILE='/tmp/shopdrop-test-edge-cases.test.json';
 process.env.AUTH_SECRET='edge-test-secret';
 process.env.PAYMENT_WEBHOOK_SECRET='webhook-test-secret';
 process.env.ALLOW_DEV_OTP='1';
 const test=require('node:test'),assert=require('node:assert'),crypto=require('crypto'),http=require('http');
-const seed=require('../data.js'),C=require('../core.js'),srv=require('../server.js');
+const seed=require('./fixtures.js'),C=require('../core.js'),srv=require('../server.js');
 let base,server;
-test.before(async()=>{srv._setDb({vendors:structuredClone(seed.vendors),
+test.before(async()=>{srv._setDb({meta:{realApp:true},coupons:structuredClone(seed.coupons),vendors:structuredClone(seed.vendors),
  products:structuredClone(seed.products),orders:structuredClone(seed.orders),
  reviews:[],users:[],audit:[]});
  server=http.createServer(srv.handler);await new Promise(r=>server.listen(0,r));

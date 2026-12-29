@@ -66,5 +66,5 @@ Legend: ✅ implemented · 🔌 connect-required provider key (honest 503 until 
 ## Honest limits
 - Single-instance atomicity: stock/coupon/payout mutations are atomic within one server
   instance. Multi-instance production needs Mongo transactions / per-document collections.
-- Seed catalogue/vendors are starter data — replace with client catalogue before launch.
+- No seed/demo data: marketplace starts empty; approved sellers add real products. Buyer/seller signup separate; admin invite-only/env-seeded by Veltrix.
 - No system is 100% unhackable; this is defence in depth + Aegis scan evidence.
