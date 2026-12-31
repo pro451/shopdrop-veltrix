@@ -179,9 +179,9 @@ async function verifyCaptcha(b,req){
    :{ok:false,error:'CAPTCHA failed — try again',code:'captcha-failed'};
  }catch(e){return{ok:false,error:'CAPTCHA check unavailable — try again',code:'captcha-unavailable'};}}
 const MIME={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json',
- '.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
+ '.svg':'image/svg+xml','.txt':'text/plain','.xml':'application/xml','.png':'image/png','.webmanifest':'application/manifest+json'};
 const STATIC=new Set(['index.html','styles.css','app.js','data.js','store.js','core.js',
- 'logo.svg','README.md','manifest.webmanifest','sw.js','icon.svg','offline.html']);
+ 'logo.svg','README.md','manifest.webmanifest','sw.js','icon.svg','offline.html','alternative.html','sitemap.xml','robots.txt','llms.txt']);
 function headers(req,res){const origin=req.headers.origin;
  if(origin&&ALLOWED_ORIGINS.includes(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
  res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-ShopDrop-CSRF,Idempotency-Key');
