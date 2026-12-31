@@ -109,3 +109,12 @@ html.dark .product .thumb{background:#33272e}
 #chatbot{position:fixed;left:14px;bottom:14px;z-index:35;max-width:min(340px,92vw)}
 #botBox{background:#fffdf4;border:3px solid #26221c;border-radius:18px;padding:14px;box-shadow:3px 4px 0 #26221c}
 html.dark #botBox{background:#242019;color:#f5edd8}
+
+/* interruption: low power / battery saver + device lock */
+.low-power *,.low-power *::before,.low-power *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.low-power .hero-card{box-shadow:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.lock-screen{position:fixed;inset:0;z-index:200;background:rgba(20,16,8,.72);display:grid;place-items:center;padding:18px}
+.lock-screen .card{max-width:420px;width:100%;text-align:center}
+#otpBox{margin-top:14px;border:3px dashed #26221c;border-radius:16px;padding:12px}
+#otpBox summary{font-weight:900;cursor:pointer;min-height:44px}

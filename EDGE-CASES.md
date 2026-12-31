@@ -120,3 +120,20 @@ India states + 6-digit PIN; UPI/Razorpay (connect-required keys server-side)
 + COD; Hindi/English/Arabic toggle; artisan/handmade categories;
 shipping ₹49/seller free ≥₹999; seller KYC/GST optional, PAN/bank masked;
 fees transparent: commission % + 18% GST on commission, ₹1000 example in Studio.
+
+## Interruption checklist (2026-12-29) ✅
+Call/alarm/banner/control-center/app-switch: state persisted on
+visibilitychange/pagehide/freeze/blur (cart, checkout incl. state/PIN/payment,
+auth + all form drafts, route/scroll/search); resume on visible/focus/pageshow
+(bfcache) retries pending order + uploads (in-flight guards, idempotency keys,
+queue dedupe — no double charge/product). Battery saver/low power
+(getBattery ≤20% unplugged or Save-Data): animations off, catalogue refresh
+deferred, checkout/retries never deferred; WakeLock during checkout/upload.
+2FA copy: OTP UI with one-time-code autofill + WebOTP, switch-app-safe,
+5-min countdown persisted, code itself never saved. Screen lock/Face ID:
+optional WebAuthn platform device lock after 60s away (local lock, password
+fallback = logout; server auth unchanged). Headphones/devicechange, visual
+viewport (banner/keyboard), notification-tap + background-sync resume via SW,
+storage.persist() against eviction. SW cache v3 (removed deleted clerk.js
+that broke install). Honest: WebAuthn lock is local-only, not server-verified
+passkey login; OTP delivery still provider connect-required.

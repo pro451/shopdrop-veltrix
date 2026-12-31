@@ -109,7 +109,31 @@ function safeImage(name,size,type){ // upload guard: type + size, caller compres
  if(size&&size>5*1024*1024)return{ok:false,error:'image over 5MB'};
  return{ok:true};}
 function offAppPaymentFlag(text){return /\b(bank transfer|wire|western union|crypto|bitcoin|pay outside|whatsapp.*pay|gift card)\b/i.test(String(text||''));}
-var api={CURRENCY:CURRENCY,toMinor:toMinor,fromMinor:fromMinor,formatMinor:formatMinor,
+/* Interruption checklist: call/alarm/banner/control-center/app-switch/screen-lock.
+   Pure policy so it is unit-testable; app.js wires the browser events. */
+function interruptionPolicy(o){o=o||{};var level=o.level==null?1:o.level;
+ var lowPower=!!o.saveData||(!o.charging&&level<=0.2);
+ var slow=!!o.saveData||/2g/.test(o.effectiveType||'');
+ return{lowPower:lowPower,slowData:slow,reduceMotion:lowPower,
+  deferRefresh:!!o.hidden||lowPower, // never defer checkout/order retry, only catalogue refresh
+  timeoutMs:slow?30000:12000};}
+function shouldLock(o){o=o||{};if(!o.enabled||o.hiddenAt==null)return false;
+ return (o.now||Date.now())-o.hiddenAt>=(o.thresholdMs==null?60000:o.thresholdMs);}
+var SECRET_FIELD=/pass(word)?|otp|one[-_ ]?time|token|secret|cvv|card|api[-_ ]?key/i;
+function sanitizeDraft(obj){var out={};Object.keys(obj||{}).forEach(function(k){
+ if(SECRET_FIELD.test(k))return; // passwords/OTP/cards NEVER persisted in drafts
+ var v=obj[k];if(typeof v==='string')out[k]=v.slice(0,5000);
+ else if(typeof v==='number'||typeof v==='boolean')out[k]=v;});return out;}
+function dedupeQueue(q){var seen={},out=[];(q||[]).forEach(function(item){
+ var k=item&&(item.idempotencyKey||item.id);if(k&&seen[k])return;if(k)seen[k]=1;out.push(item);});return out;}
+function resumeActions(o){o=o||{};var a=[];
+ if(o.pendingOrder)a.push('retry-order'); // same idempotency key, no double charge
+ if((o.uploadQueue||[]).length)a.push('retry-uploads');
+ if(o.checkoutDraft&&Object.keys(o.checkoutDraft).length)a.push('restore-checkout');
+ if(o.authDraft&&Object.keys(o.authDraft).length)a.push('restore-auth');
+ if(o.locked)a.push('unlock');return a;}
+var api={CURRENCY:CURRENCY,interruptionPolicy:interruptionPolicy,shouldLock:shouldLock,
+ sanitizeDraft:sanitizeDraft,dedupeQueue:dedupeQueue,resumeActions:resumeActions,toMinor:toMinor,fromMinor:fromMinor,formatMinor:formatMinor,
  normalizeEmail:normalizeEmail,normalizePhone:normalizePhone,validQty:validQty,mergeCarts:mergeCarts,
  TRANSITIONS:TRANSITIONS,canTransition:canTransition,couponDiscountMinor:couponDiscountMinor,
  shippingByVendor:shippingByVendor,totalsMinor:totalsMinor,paginate:paginate,truncate:truncate,

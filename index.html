@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
 <title>Shop Drop — Multi-vendor marketplace | Veltrix Solutions</title>
 <meta name="description" content="Shop Drop by Veltrix Solutions: real multi-vendor marketplace. Buyers shop, sellers open a store after approval, admin is invite-only.">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=32"></head><body>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#fff7e0"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="stylesheet" href="styles.css?v=33"></head><body>
 <header><a class="logo" href="#/"><span class="mark">S</span> Shop&nbsp;Drop</a>
 <nav><a href="#/">Shop</a><a href="#/vendors">Sellers</a><a href="#/sell">Sell</a><a href="#/studio">Seller Studio</a><a href="#/orders">My orders</a><a href="#/admin">Admin</a><a href="#/legal">Legal</a><a href="#/account">Account</a><button id="installBtn" class="ghost" hidden>Install app</button></nav>
 <div class="row"><button id="themeBtn" class="ghost" aria-label="Dark mode">🌙</button><button id="langBtn" class="ghost" aria-label="Language">العربية</button><button id="authBtn" class="ghost">Sign in</button><button id="wishBtn" class="ghost">♥ <span id="wishCount">0</span></button><button id="cartBtn" class="primary">Cart · <span id="cartCount">0</span></button></div></header>
@@ -34,11 +34,17 @@
 <div id="captchaBox"></div>
 <button class="primary wide" id="authSubmit">Create buyer account</button>
 <p class="hint" id="authMsg"></p></form>
+<details id="otpBox"><summary>📩 Email / phone code (2FA)</summary>
+<p class="hint">Request a code, switch to SMS/email to copy it, come back — this page, your cart and checkout stay saved. Codes are never stored on this device.</p>
+<label>Code destination (email or phone)<input id="otpDest" inputmode="email" autocomplete="email" placeholder="you@example.com"></label>
+<label>6-digit code<input id="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Paste code here"></label>
+<div class="row"><button type="button" id="otpRequest">Send code</button><button type="button" class="primary" id="otpVerify">Verify code</button></div>
+<p class="hint" id="otpMsg"></p></details>
 <p class="hint">🔒 Admin / support accounts cannot be created here. Invite-only, created by Veltrix Solutions for the store owner.</p>
 </div></div>
 <a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text=Hi%20Shop%20Drop%2C%20I%20need%20help">WhatsApp us</a>
 <footer><b>Shop Drop</b> by Hanshik Raj Nagula, Founder of Veltrix Solutions · Real marketplace — catalogue added by approved sellers. <a href="#/legal">Privacy · Terms · Returns</a></footer>
-<script src="data.js?v=32"></script><script src="store.js?v=32"></script><script src="core.js?v=32"></script><script src="app.js?v=32"></script>
+<script src="data.js?v=33"></script><script src="store.js?v=33"></script><script src="core.js?v=33"></script><script src="app.js?v=33"></script>
 <div id="chatbot"><button id="botBtn" class="ghost">💬 Help bot</button>
 <div id="botBox" hidden><p class="hint">Bot disclaimer: automated replies are guidance only — no promise on refunds, prices or delivery dates. A human confirms orders and money. No face recognition is used.</p>
 <div id="botLog"></div><form id="botForm"><input name="q" placeholder="Ask about COD, UPI, returns…" maxlength="200"><button class="primary">Ask</button></form></div></div>

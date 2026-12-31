@@ -16,7 +16,8 @@ function $(s){return document.querySelector(s);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function banner(msg){var d=document.getElementById('netBanner');
  if(!d){d=document.createElement('div');d.id='netBanner';d.className='banner';document.body.appendChild(d);}
- d.textContent=msg;d.hidden=!msg;if(msg)setTimeout(function(){d.hidden=true;},6000);}
+ d.textContent=msg;d.hidden=!msg;clearTimeout(banner._t);
+ if(msg)banner._t=setTimeout(function(){d.hidden=true;},6000);}
 function idemKey(){var k=localStorage.getItem('shopdrop.idem');
  if(!k){k='ck-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);localStorage.setItem('shopdrop.idem',k);}return k;}
 function slowData(){var c=navigator.connection||{};
@@ -171,7 +172,7 @@ function renderAccount(){var u=state.user;
   '<label class="check"><input type="checkbox" name="hideEmail"'+(u.hideEmail!==false?' checked':'')+'> Hide my email from other users</label>'+
   '<button class="primary">Save profile</button><p class="hint" id="profileMsg"></p></form>'+
   '<form id="capForm"><label>Monthly spending cap ₹ (0 = no cap)<input name="cap" type="number" min="0" value="'+(u.spendingCapMinor?u.spendingCapMinor/100:0)+'"></label><button>Set spending cap</button><p class="hint" id="capMsg"></p></form>'+
-  '<div class="row"><button id="exportBtn">Export my data</button></div>'+
+  '<div class="row"><button id="exportBtn">Export my data</button><button id="lockBtn">'+(localStorage.getItem('shopdrop.lockCred')?'🔐 Device lock ON (tap to turn off)':'🔐 Enable Face ID / device lock')+'</button></div><p class="hint">Device lock uses your phone Face ID/fingerprint/passkey to re-open Shop Drop after 1 min away. Local lock only — server login is unchanged.</p>'+
   '<hr><button id="deleteBtn" class="accent">Delete my account</button>'+
   '<p class="hint">Finish open orders/payouts first. After deletion you can sign up again with the same email.</p>');
  $('#profileForm').onsubmit=function(e){e.preventDefault();var f=new FormData(e.target);
@@ -186,6 +187,7 @@ function renderAccount(){var u=state.user;
  $('#capForm').onsubmit=function(e){e.preventDefault();var v=+new FormData(e.target).get('cap');
   api('/api/me',{method:'PATCH',body:{spendingCapMinor:v>0?Math.round(v*100):null}})
   .then(function(r){$('#capMsg').textContent=r.status<300?'Cap saved. Server blocks orders over it.':r.json.error;});};
+ $('#lockBtn').onclick=toggleDeviceLock;
  $('#exportBtn').onclick=function(){api('/api/me/export').then(function(r){
   var blob=new Blob([JSON.stringify(r.json,null,2)],{type:'application/json'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);
@@ -213,7 +215,7 @@ function route(){var h=location.hash||'#/';
  if(h.startsWith('#/studio'))renderStudio();else if(h.startsWith('#/vendors'))renderVendors();else if(h.startsWith('#/sell'))renderSell();
  else if(h.startsWith('#/orders'))renderOrders();else if(h.startsWith('#/admin'))renderAdmin();
  else if(h.startsWith('#/legal'))renderLegal();else if(h.startsWith('#/account'))renderAccount();
- else renderShop();counts();}
+ else renderShop();counts();restoreFormDrafts();}
 function openDrawer(html){$('#drawerBody').innerHTML=html;$('#drawer').classList.add('open');
  $('#drawer').setAttribute('aria-hidden','false');
  if(!history.state||!history.state.drawer)history.pushState({drawer:true},'');}
@@ -228,19 +230,19 @@ function renderCart(){var t=S.cartTotals(state.cart,state.products,state.coupon)
  '<div class="line"><span>Subtotal</span><b>'+S.money(t.subtotal)+'</b></div><div class="line"><span>Shipping (est.)</span><b>'+S.money(t.shipping)+'</b></div><div class="line"><span>Total (server confirms)</span><b>'+S.money(t.total)+'</b></div>'+
  '<h3>Checkout · India</h3><form id="checkoutForm"><label>Name<input required name="customer" maxlength="60" value="'+esc(state.user?state.user.name:'')+'"></label><label>Phone / WhatsApp<input required name="phone" maxlength="20" inputmode="tel"></label><label>State<select name="state">'+(window.ShopDropCore?ShopDropCore.INDIA_STATES:['Maharashtra']).map(function(x){return '<option>'+esc(x)+'</option>';}).join('')+'</select></label><label>PIN code<input required name="pin" maxlength="6" inputmode="numeric" pattern="[1-9][0-9]{5}" placeholder="411001"></label><label>Address<textarea required name="address" maxlength="200"></textarea></label><label>Payment<select name="payment"><option value="COD">COD — Cash on Delivery</option><option value="upi">UPI</option><option value="razorpay">Razorpay (card/UPI/netbanking)</option></select></label><button class="primary wide">Place order</button><p class="muted">GST-inclusive total, GST invoice after order. Shipping ₹49/seller, free ≥₹999. Totals recalculated on server. Never enter card/UPI PIN on this page.</p></form>');
  var draft=load('checkoutDraft',{});
- ['customer','phone','address'].forEach(function(k){var el=document.querySelector('#checkoutForm [name="'+k+'"]');
-  if(el&&draft[k]&&!el.value)el.value=draft[k];});
- document.querySelectorAll('#checkoutForm input,#checkoutForm textarea').forEach(function(el){
-  el.addEventListener('input',saveCheckoutDraft);});
+ ['customer','phone','address','state','pin','payment'].forEach(function(k){var el=document.querySelector('#checkoutForm [name="'+k+'"]');
+  if(el&&draft[k]&&(k==='state'||k==='payment'||!el.value))el.value=draft[k];});
+ document.querySelectorAll('#checkoutForm input,#checkoutForm textarea,#checkoutForm select').forEach(function(el){
+  el.addEventListener('input',saveCheckoutDraft);el.addEventListener('change',saveCheckoutDraft);});
  $('#couponForm').onsubmit=function(e){e.preventDefault();
   var code=new FormData(e.target).get('code').trim().toUpperCase();
   state.coupon=code?{code:code,pct:0,min:0}:null;banner(code?'Coupon '+code+' will be checked by the server at checkout':'');};
  $('#checkoutForm').onsubmit=checkout;}
 function saveCheckoutDraft(){var f=document.getElementById('checkoutForm');if(!f)return;
- var d={};['customer','phone','address'].forEach(function(k){var el=f.querySelector('[name="'+k+'"]');
+ var d={};['customer','phone','address','state','pin','payment'].forEach(function(k){var el=f.querySelector('[name="'+k+'"]');
   if(el)d[k]=el.value;});localStorage.setItem('shopdrop.checkoutDraft',JSON.stringify(d));}
 var checkoutBusy=false;
-function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)return;checkoutBusy=true;
+function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)return;checkoutBusy=true;keepAwake(true);
  var f=new FormData(e.target);var btn=e.target.querySelector('button.primary');
  if(btn){btn.disabled=true;btn.textContent='Placing order…';}
  var payload={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),
@@ -249,7 +251,7 @@ function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)retu
   items:state.cart,idempotencyKey:idemKey()};
  localStorage.setItem('shopdrop.pendingOrder',JSON.stringify(payload));
  api('/api/orders',{method:'POST',body:payload,idem:payload.idempotencyKey}).then(function(r){
-  checkoutBusy=false;if(btn)btn.disabled=false;
+  checkoutBusy=false;keepAwake(false);if(btn)btn.disabled=false;
   if(r.status<300){localStorage.removeItem('shopdrop.pendingOrder');localStorage.removeItem('shopdrop.idem');
    localStorage.removeItem('shopdrop.checkoutDraft');
    history.replaceState({confirmed:r.json.order.id},''); // back shows confirmation, not payment form
@@ -257,7 +259,7 @@ function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)retu
    openDrawer('<h2>Order placed 🎉</h2><p>Order <b>'+esc(r.json.order.id)+'</b> · '+S.money(r.json.order.total)+' · '+esc(r.json.order.payment)+'</p><p>Track it under My orders.</p><a class="primary btn" href="#/orders">My orders</a>');
    refresh();}
   else banner(r.json.error||'Checkout failed — cart kept.');})
- .catch(function(){checkoutBusy=false;if(btn)btn.disabled=false;
+ .catch(function(){checkoutBusy=false;keepAwake(false);if(btn)btn.disabled=false;
   banner('Offline or slow network — order queued, retries with the same key. No double charge.');});}
 function renderWishlist(){var list=state.products.filter(function(p){return state.wishlist.includes(p.id);});
  openDrawer('<h2>Wishlist</h2>'+(list.map(function(p){return '<div class="line"><span>'+esc(p.emoji||'🛍️')+' <b>'+esc(p.name)+'</b></span><button data-add="'+p.id+'">Add</button></div>';}).join('')||'<p>Nothing saved yet.</p>'));}
@@ -373,18 +375,24 @@ window.addEventListener('hashchange',route);
 window.addEventListener('offline',function(){banner('No internet — cart saved on this device.');});
 window.addEventListener('online',function(){banner('Back online');refresh();retryPending();retryUploads();syncCartFromServer();});
 function queueUpload(payload){var q=load('uploadQueue',[]);q.push(payload);
+ if(window.ShopDropCore)q=ShopDropCore.dedupeQueue(q);
  localStorage.setItem('shopdrop.uploadQueue',JSON.stringify(q));}
-function retryUploads(){var q=load('uploadQueue',[]);if(!q.length||!navigator.onLine)return;
+var uploadsBusy=false,pendingBusy=false;
+function retryUploads(){if(uploadsBusy)return;var q=load('uploadQueue',[]);if(!q.length||!navigator.onLine)return;
+ uploadsBusy=true;keepAwake(true);
  var item=q[0];
  api('/api/products',{method:'POST',body:item,idem:item.idempotencyKey}).then(function(r){
   if(r.status<300||r.status===400||r.status===403){q.shift();
    localStorage.setItem('shopdrop.uploadQueue',JSON.stringify(q));
    if(r.status<300)banner('Queued product uploaded: '+r.json.product.name);
-   refresh();retryUploads();}}).catch(function(){});}
-function retryPending(){var raw=localStorage.getItem('shopdrop.pendingOrder');if(!raw)return;
+   refresh();uploadsBusy=false;keepAwake(false);retryUploads();return;}
+  uploadsBusy=false;keepAwake(false);}).catch(function(){uploadsBusy=false;keepAwake(false);});}
+function retryPending(){if(pendingBusy)return;var raw=localStorage.getItem('shopdrop.pendingOrder');if(!raw)return;
+ pendingBusy=true;
  api('/api/orders',{method:'POST',body:JSON.parse(raw)}).then(function(r){
   if(r.status<300){localStorage.removeItem('shopdrop.pendingOrder');localStorage.removeItem('shopdrop.idem');
-   state.cart=[];save();banner('Order confirmed: '+r.json.order.id);refresh();}}).catch(function(){});}
+   state.cart=[];save();banner('Order confirmed: '+r.json.order.id);refresh();}
+  pendingBusy=false;}).catch(function(){pendingBusy=false;});}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 var deferredInstall=null;
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferredInstall=e;
@@ -437,5 +445,158 @@ var botForm=$('#botForm');if(botForm)botForm.onsubmit=function(e){e.preventDefau
  api('/api/chatbot',{method:'POST',body:{message:q}}).then(function(r){
   $('#botLog').innerHTML+='<p><b>Bot:</b> '+esc(r.json.reply)+'</p><p class="hint">'+esc(r.json.disclaimer)+'</p>';})
  .catch(function(){$('#botLog').innerHTML+='<p>Bot offline — use WhatsApp for a human.</p>';});};
+
+/* ===== Interruption checklist: call/alarm/banner/control-center/app-switch,
+   battery saver/low power, screen lock/Face ID, 2FA copy, upload/checkout ===== */
+var wakeLock=null;
+function keepAwake(on){try{
+ if(on&&'wakeLock' in navigator&&!wakeLock)navigator.wakeLock.request('screen')
+  .then(function(w){wakeLock=w;w.addEventListener('release',function(){wakeLock=null;});}).catch(function(){});
+ if(!on&&wakeLock){wakeLock.release().catch(function(){});wakeLock=null;}}catch(e){}}
+function saveUiState(){try{localStorage.setItem('shopdrop.uiState',JSON.stringify({
+ route:location.hash||'#/',scrollY:window.scrollY,drawer:$('#drawer').classList.contains('open'),
+ auth:!$('#authModal').hidden,authTab:authTab,at:Date.now(),
+ search:($('#search')||{}).value||'',category:($('#category')||{}).value||'All',
+ sort:($('#sort')||{}).value||''}));}catch(e){}}
+function saveFormDrafts(){document.querySelectorAll('form[id]').forEach(function(f){
+ if(f.id==='checkoutForm'){saveCheckoutDraft();return;}
+ if(f.id==='authForm'){saveAuthDraft();return;}
+ var d={};f.querySelectorAll('input,textarea,select').forEach(function(el){
+  if(!el.name||el.type==='password'||el.type==='file'||el.type==='hidden')return;
+  if(/otp|code/i.test(el.name))return; // 2FA codes never saved
+  d[el.name]=el.type==='checkbox'?el.checked:el.value;});
+ if(window.ShopDropCore)d=ShopDropCore.sanitizeDraft(d);
+ try{localStorage.setItem('shopdrop.draft.'+f.id,JSON.stringify(d));}catch(e){}});}
+function restoreFormDrafts(){document.querySelectorAll('form[id]').forEach(function(f){
+ if(f.id==='checkoutForm'||f.id==='authForm')return;
+ var d=load('draft.'+f.id,null);if(!d)return;
+ f.querySelectorAll('input,textarea,select').forEach(function(el){
+  if(!el.name||d[el.name]==null||el.type==='password'||el.type==='file')return;
+  if(el.type==='checkbox')el.checked=!!d[el.name];else if(!el.value)el.value=d[el.name];});});}
+function persistAll(){save();saveCheckoutDraft();saveAuthDraft();saveFormDrafts();saveUiState();
+ try{localStorage.setItem('shopdrop.hiddenAt',String(Date.now()));}catch(e){}}
+var resumedOnce=false;
+function resume(reason){ /* call ended / alarm dismissed / back from 2FA app / unlock */
+ var hiddenAt=+localStorage.getItem('shopdrop.hiddenAt')||0;
+ var acts=window.ShopDropCore?ShopDropCore.resumeActions({
+  pendingOrder:localStorage.getItem('shopdrop.pendingOrder'),
+  uploadQueue:load('uploadQueue',[]),checkoutDraft:load('checkoutDraft',{}),
+  authDraft:load('authDraft',null)}):[];
+ restoreFormDrafts();retryPending();retryUploads();syncCartFromServer();refreshMe();
+ if(checkoutBusy||pendingBusy)keepAwake(true);
+ if(hiddenAt&&Date.now()-hiddenAt>15000&&acts.length)
+  banner('Welcome back — cart, checkout and uploads restored. Nothing was lost.');
+ maybeLock(hiddenAt);
+ if(!document.hidden&&navigator.onLine&&!lowPowerMode)refresh();}
+document.addEventListener('visibilitychange',function(){
+ if(document.hidden){persistAll();keepAwake(false);}else resume('visible');});
+window.addEventListener('pagehide',persistAll);           // screen lock / app killed
+window.addEventListener('freeze',persistAll);             // frozen tab (battery saver)
+window.addEventListener('blur',persistAll);               // call/alarm/control-center banner
+window.addEventListener('pageshow',function(e){if(e.persisted)resume('bfcache');});
+window.addEventListener('focus',function(){resume('focus');});
+if(window.visualViewport)visualViewport.addEventListener('resize',saveUiState); // banner/keyboard/CC
+window.addEventListener('resize',saveUiState);            // rotate / split-screen
+document.addEventListener('input',function(e){if(e.target.form)saveFormDrafts();saveUiState();});
+window.addEventListener('hashchange',saveUiState);
+document.addEventListener('scroll',function(){clearTimeout(saveUiState._t);
+ saveUiState._t=setTimeout(saveUiState,300);},{passive:true});
+/* battery saver / low power: stop animations + defer catalogue refresh,
+   but checkout/order/upload retries always run */
+var lowPowerMode=false;
+function applyPower(level,charging){var pol=window.ShopDropCore?
+ ShopDropCore.interruptionPolicy({level:level,charging:charging,
+  saveData:(navigator.connection||{}).saveData,
+  effectiveType:(navigator.connection||{}).effectiveType,hidden:document.hidden}):{lowPower:false};
+ var was=lowPowerMode;lowPowerMode=pol.lowPower;
+ document.documentElement.classList.toggle('low-power',lowPowerMode);
+ if(lowPowerMode&&!was)banner('Low power mode — animations off, cart & checkout still saved.');
+ if(!lowPowerMode&&was)banner('Power ok — full mode back.');}
+if(navigator.getBattery)navigator.getBattery().then(function(b){
+ var upd=function(){applyPower(b.level,b.charging);};upd();
+ b.addEventListener('levelchange',upd);b.addEventListener('chargingchange',upd);}).catch(function(){});
+else applyPower(1,true);
+if(navigator.connection&&navigator.connection.addEventListener)
+ navigator.connection.addEventListener('change',function(){applyPower(1,true);});
+/* Face ID / fingerprint device lock (WebAuthn platform authenticator, local) */
+function b64url(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf)))
+ .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function unb64url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';
+ return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0);});}
+function toggleDeviceLock(){
+ if(localStorage.getItem('shopdrop.lockCred')){
+  localStorage.removeItem('shopdrop.lockCred');banner('Device lock off.');route();return;}
+ if(!window.PublicKeyCredential||!navigator.credentials){
+  banner('Face ID/passkey not available in this browser — use your phone screen lock.');return;}
+ var uid=new TextEncoder().encode((state.user&&state.user.email)||'shopdrop');
+ navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),
+  rp:{name:'Shop Drop',id:location.hostname},
+  user:{id:uid,name:(state.user&&state.user.email)||'shopdrop',displayName:(state.user&&state.user.name)||'Shop Drop'},
+  pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+  authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},
+  timeout:60000}}).then(function(cred){
+  localStorage.setItem('shopdrop.lockCred',b64url(cred.rawId));
+  banner('Device lock on — Face ID/fingerprint after 1 minute away.');route();})
+ .catch(function(){banner('Device lock not set up — cancelled or unsupported here.');});}
+var lockShown=false;
+function maybeLock(hiddenAt){var cred=localStorage.getItem('shopdrop.lockCred');
+ if(!cred||lockShown||!state.user)return;
+ var lock=window.ShopDropCore?ShopDropCore.shouldLock({enabled:true,hiddenAt:hiddenAt,now:Date.now()}):false;
+ if(!lock)return;lockShown=true;
+ var d=document.createElement('div');d.id='lockScreen';d.className='lock-screen';
+ d.innerHTML='<div class="card"><h2>🔐 Shop Drop locked</h2><p>Unlock with Face ID / fingerprint to continue. Your cart and checkout are saved.</p><button class="primary wide" id="unlockBtn">Unlock</button><button class="ghost wide" id="lockLogout">Use password instead (log out)</button></div>';
+ document.body.appendChild(d);
+ d.querySelector('#lockLogout').onclick=function(){d.remove();lockShown=false;
+  localStorage.removeItem('shopdrop.token');localStorage.removeItem('shopdrop.hiddenAt');state.user=null;save();counts();openAuth('login');};
+ d.querySelector('#unlockBtn').onclick=function(){
+  navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),
+   allowCredentials:[{type:'public-key',id:unb64url(cred)}],
+   userVerification:'required',timeout:60000,rpId:location.hostname}})
+  .then(function(){d.remove();lockShown=false;localStorage.removeItem('shopdrop.hiddenAt');banner('Unlocked — welcome back.');})
+  .catch(function(){banner('Unlock failed — try Face ID again or use password.');});};}
+/* 2FA / OTP copy: switch to SMS/mail app and back, draft + timer survive;
+   code itself is never saved. WebOTP autofill where the phone supports it. */
+var otpTimer=null;
+function otpCountdown(){var until=+localStorage.getItem('shopdrop.otpUntil')||0;
+ var el=$('#otpMsg');if(!el)return;clearInterval(otpTimer);
+ var tick=function(){var left=Math.ceil((until-Date.now())/1000);
+  if(left<=0){clearInterval(otpTimer);return;}
+  el.textContent='Code sent — switch apps to copy it, come back and paste. Expires in '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'.';};
+ tick();otpTimer=setInterval(tick,1000);}
+function wireOtp(){var req=$('#otpRequest'),ver=$('#otpVerify');if(!req)return;
+ var dest=function(){return ($('#otpDest').value||'').trim();};
+ req.onclick=function(){if(!dest()){$('#otpMsg').textContent='Enter email or phone for the code.';return;}
+  api('/api/auth/otp/request',{method:'POST',body:{dest:dest(),consent:true}}).then(function(r){
+   if(r.status<300){localStorage.setItem('shopdrop.otpUntil',String(Date.now()+5*60000));
+    localStorage.setItem('shopdrop.otpDest',dest());otpCountdown();
+    if('OTPCredential' in window)navigator.credentials.get({otp:{transport:['sms']}})
+     .then(function(c){if(c&&c.code)$('#otpCode').value=c.code;}).catch(function(){});}
+   else $('#otpMsg').textContent=r.json.error;})
+  .catch(function(){$('#otpMsg').textContent='Offline — request the code again when connected.';});};
+ ver.onclick=function(){var code=($('#otpCode').value||'').replace(/\D/g,'');
+  if(code.length<4){$('#otpMsg').textContent='Paste the code from SMS/email.';return;}
+  api('/api/auth/otp/verify',{method:'POST',body:{dest:dest()||localStorage.getItem('shopdrop.otpDest'),code:code}})
+  .then(function(r){$('#otpCode').value='';
+   $('#otpMsg').textContent=r.status<300?'✅ Code verified.':(r.json.error||'Wrong code — request a new one.');})
+  .catch(function(){$('#otpMsg').textContent='Offline — code kept on screen, verify when connected.';});};
+ var savedDest=localStorage.getItem('shopdrop.otpDest');
+ if(savedDest&&$('#otpDest'))$('#otpDest').value=savedDest;otpCountdown();}
+wireOtp();
+/* headphones / device change + notification banner tap: state already saved,
+   just re-sync so nothing looks stale */
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
+ navigator.mediaDevices.addEventListener('devicechange',function(){saveUiState();});
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){
+ if(e.data&&e.data.type==='shopdrop-resume')resume('sw');});
+/* ask browser not to evict PWA storage under low-storage pressure */
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+/* restore scroll/search after kill/reopen */
+(function(){var ui=load('uiState',null);if(!ui)return;
+ if(ui.search&&$('#search'))$('#search').value=ui.search;
+ if(ui.category&&$('#category'))$('#category').value=ui.category;
+ if(ui.sort&&$('#sort'))$('#sort').value=ui.sort;
+ if(ui.route&&(location.hash||'#/')===ui.route&&ui.scrollY)
+  setTimeout(function(){window.scrollTo(0,ui.scrollY);},600);})();
+
 counts();refreshMe().then(refresh);retryPending();retryUploads();syncCartFromServer();
 })();
