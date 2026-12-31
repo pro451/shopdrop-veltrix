@@ -22,7 +22,7 @@ let buyerTok,sellerTok,sellerVendorId,adminTok;
 test('marketplace starts EMPTY: no products/vendors/orders/coupons',async()=>{
  const h=await call('GET','/health');
  assert.equal(h.json.products,0);assert.equal(h.json.vendors,0);assert.equal(h.json.orders,0);
- assert.equal(h.json.empty,true);assert.equal(h.json.version,'3.4.0');
+ assert.equal(h.json.empty,true);assert.equal(h.json.version,'3.5.0');
  const p=await call('GET','/api/products');
  assert.deepEqual(p.json.products,[]);assert.deepEqual(p.json.vendors,[]);assert.equal(p.json.empty,true);
  const db=srv._getDb();assert.deepEqual(db.coupons,{});assert.equal(db.reviews.length,0);});

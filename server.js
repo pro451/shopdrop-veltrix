@@ -21,7 +21,7 @@ let db=null,mongo=null;
    coupons ever. Admin is invite-only / env-seeded by Veltrix (below). */
 const SEED_VENDOR_IDS=['v1','v2','v3'],SEED_ORDER_IDS=['SD-1001'],SEED_REVIEW_IDS=['r1','r2'];
 function freshDb(){return{vendors:[],products:[],orders:[],reviews:[],users:[],audit:[],
- coupons:{},invites:[],meta:{realApp:true,version:'3.4.0'},
+ coupons:{},invites:[],meta:{realApp:true,version:'3.5.0'},
  otps:[],resets:[],carts:{},payments:[],refunds:[],couponUses:[],points:{},payouts:[],ledger:[],
  shipments:[],returns:[],disputes:[],chats:[],messages:[],blocks:[],reports:[],notifications:[],
  devices:[],webhookEvents:[],idempotency:{},referrals:[],revokedSessions:[],smsOptOut:[],smsConsents:[]};}
@@ -34,7 +34,7 @@ function normalizeDb(d){const hadRealMeta=!!(d.meta&&d.meta.realApp);const f=fre
   d.orders=d.orders.filter(x=>!SEED_ORDER_IDS.includes(x.id));
   d.reviews=d.reviews.filter(x=>!SEED_REVIEW_IDS.includes(x.id));
   for(const c of ['SHOP10','FIRST15','FREESHIP'])delete d.coupons[c];
-  d.meta={realApp:true,version:'3.4.0',purgedDemoAt:new Date().toISOString()};}
+  d.meta={realApp:true,version:'3.5.0',purgedDemoAt:new Date().toISOString()};}
  ensureAdminSeed(d);
  d.products.forEach(p=>{if(p.priceMinor==null)p.priceMinor=C.toMinor(p.price);p.deleted=!!p.deleted;
   p.image=p.image||null;p.variants=p.variants||null;});
@@ -181,7 +181,7 @@ async function verifyCaptcha(b,req){
 const MIME={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json',
  '.svg':'image/svg+xml','.txt':'text/plain','.xml':'application/xml','.png':'image/png','.webmanifest':'application/manifest+json'};
 const STATIC=new Set(['index.html','styles.css','app.js','data.js','store.js','core.js',
- 'logo.svg','README.md','manifest.webmanifest','sw.js','icon.svg','offline.html','alternative.html','sitemap.xml','robots.txt','llms.txt']);
+ 'logo.svg','README.md','manifest.webmanifest','sw.js','icon.svg','offline.html','alternative.html','premium-effects.css','premium-effects.js','sitemap.xml','robots.txt','llms.txt']);
 function headers(req,res){const origin=req.headers.origin;
  if(origin&&ALLOWED_ORIGINS.includes(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
  res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-ShopDrop-CSRF,Idempotency-Key');
@@ -233,7 +233,7 @@ async function handler(req,res){headers(req,res);await ensureMongo();loadDb();
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
  try{
   if(p==='/health'){if(sweep())await persist();
-   return send(res,200,{ok:true,service:'shopdrop',version:'3.4.0',serverTime:iso(),
+   return send(res,200,{ok:true,service:'shopdrop',version:'3.5.0',serverTime:iso(),
     database:mongo?'mongodb':'local-json',persistent:!!mongo,products:db.products.filter(x=>!x.deleted).length,
     vendors:db.vendors.filter(v=>v.status==='approved').length,pendingSellers:db.vendors.filter(v=>v.status==='pending').length,orders:db.orders.length,empty:db.products.filter(x=>!x.deleted).length===0,
     providers:{otp:!!process.env.OTP_PROVIDER,payment:!!process.env.PAYMENT_PROVIDER,courier:!!process.env.COURIER_PROVIDER,

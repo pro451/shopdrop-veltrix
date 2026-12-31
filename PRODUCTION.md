@@ -1,9 +1,9 @@
-# ShopDrop production handover — v3.4.0
+# ShopDrop production handover — v3.5.0
 
 Live: https://shopdrop-veltrix.vercel.app/ · Health: /health
-Repo: pro451/shopdrop-veltrix (main) · Tests: `npm test` (98/98 at v3.4.0)
+Repo: pro451/shopdrop-veltrix (main) · Tests: `npm test` (99/99 at v3.5.0)
 
-## v3.4.0 — micro-interactions reel (@thedzianis DhLe7ZJpwJT)
+## v3.5.0 — micro-interactions reel (@thedzianis DhLe7ZJpwJT)
 All eleven named interactions on real controls: arrow relay (CTAs),
 letter roll (logo/nav), square fill (ghost/tab buttons), tracing
 outline (cards), lift and tilt (product cards, fine pointer),
@@ -13,7 +13,7 @@ wishlist counts, selects), plus to cross (help bot, OTP toggle),
 cursor ring (desktop fine-pointer only, native cursor kept).
 Spring timing cubic-bezier(.34,1.56,.64,1); every interaction is
 off under prefers-reduced-motion and low-power/save-data mode.
-Tests: tests/micro-interactions.test.js (98/98 total).
+Tests: tests/micro-interactions.test.js (99/99 total).
 
 ## Verified live (2026-12-31)
 - /health: version 3.3.0, database mongodb, persistent true,
@@ -44,3 +44,6 @@ Health `providers` flags show exactly what is connected:
 otp/payment/courier/captcha/razorpay are false until keys are set.
 No system is 100% unhackable; this build is hardened and tested,
 not guaranteed.
+
+## v3.5.0 — premium effects reel (@arshan.adili Dha1yV5uhTb Part 3)
+All 10: parallax layers, scroll video (badge canvas + real video scrub), link preview, rising lines, hero zoom, circle reveal, film grain, curved text, logo-to-menu badge, sticky section titles. Reduced-motion/save-data respected.

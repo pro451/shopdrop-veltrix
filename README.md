@@ -1,4 +1,4 @@
-# Shop Drop — real multi-vendor marketplace (v3.4.0)
+# Shop Drop — real multi-vendor marketplace (v3.5.0)
 
 By Hanshik Raj Nagula, Founder of Veltrix Solutions. Crayon UI.
 
@@ -41,7 +41,7 @@ Optional CAPTCHA: CAPTCHA_PROVIDER/SITE_KEY/SECRET env (fail-closed).
 India commercial: Seller Studio, INR GST invoices, states/PIN, UPI/Razorpay
 connect-required + COD, Hindi/English/Arabic, artisan categories, KYC/GST optional.
 
-v3.4.0: eleven named micro-interactions (arrow relay, letter roll,
+v3.5.0: eleven named micro-interactions (arrow relay, letter roll,
 square fill, tracing outline, lift and tilt, closing brackets,
 button becomes Sent, selection hop, plus to cross, pen underline,
 cursor ring) — spring-timed, off under reduced-motion/low-power.

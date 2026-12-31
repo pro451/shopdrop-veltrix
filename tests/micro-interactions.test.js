@@ -42,8 +42,17 @@ test('accessibility: reduced-motion and low-power kill every interaction',()=>{
   assert.ok(js.includes('function motionOk()'));
   assert.ok(css.includes(':focus-visible'));
 });
-test('v3.4.0 visible version + cache-busted assets',()=>{
-  assert.ok(html.includes('v3.4.0'));
+test('v3.5.0 visible version + cache-busted assets',()=>{
+  assert.ok(html.includes('v3.5.0'));
   assert.ok(html.includes('styles.css?v=34')&&html.includes('app.js?v=34'));
-  assert.ok(fs.readFileSync(path.join(R,'sw.js'),'utf8').includes('shopdrop-v4'));
+  assert.ok(fs.readFileSync(path.join(R,'sw.js'),'utf8').includes('shopdrop-v5'));
+});
+
+test('premium effects reel: all 10 named effects present + served',()=>{
+  const js=fs.readFileSync(path.join(R,'premium-effects.js'),'utf8');
+  const css=fs.readFileSync(path.join(R,'premium-effects.css'),'utf8');
+  for(const s of ['parallax','scroll video','link preview','rising lines','hero zoom','circle reveal','film grain','curved text','logo','sticky section']) assert.ok((js+css).toLowerCase().includes(s),s);
+  assert.ok(html.includes('premium-effects.css')&&html.includes('premium-effects.js'));
+  assert.ok(fs.readFileSync(path.join(R,'scripts/build-public.js'),'utf8').includes('premium-effects.js'));
+  assert.ok(css.includes('prefers-reduced-motion'));
 });

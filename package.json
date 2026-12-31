@@ -1,6 +1,6 @@
 {
   "name": "shopdrop-veltrix",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
   "description": "Shop Drop real multi-vendor marketplace by Veltrix Solutions \u2014 empty catalogue, buyer/seller signup, invite-only admin",
   "main": "server.js",
