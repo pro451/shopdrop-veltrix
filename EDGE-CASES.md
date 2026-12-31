@@ -137,3 +137,11 @@ viewport (banner/keyboard), notification-tap + background-sync resume via SW,
 storage.persist() against eviction. SW cache v3 (removed deleted clerk.js
 that broke install). Honest: WebAuthn lock is local-only, not server-verified
 passkey login; OTP delivery still provider connect-required.
+
+
+## Reel 6 — micro-interactions (@thedzianis DhLe7ZJpwJT, v3.4.0)
+Arrow relay, letter roll, square fill, tracing outline, lift and tilt,
+closing brackets, button becomes Sent, selection hop, plus to cross,
+pen underline, cursor ring — all implemented on real controls, tested
+in tests/micro-interactions.test.js, disabled under reduced-motion
+and low-power/save-data. Cursor ring desktop fine-pointer only.

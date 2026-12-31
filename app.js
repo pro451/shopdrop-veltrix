@@ -36,8 +36,13 @@ function fmtDate(iso){try{return new Intl.DateTimeFormat(lang==='ar'?'ar-QA':und
  {dateStyle:'medium',timeStyle:'short'}).format(new Date(iso));}catch(e){return iso||'';}}
 window.ShopDropAPI=api;
 function vendor(id){return state.vendors.find(function(v){return v.id===id;})||{name:'Shop Drop seller'};}
-function counts(){$('#cartCount').textContent=state.cart.reduce(function(s,l){return s+l.qty;},0);
- $('#wishCount').textContent=state.wishlist.length;
+var _prevCounts={};
+function hopCount(id,val){var el=$(id);if(!el)return;
+ if(_prevCounts[id]!=null&&_prevCounts[id]!==val&&motionOk()){
+  el.classList.remove('mi-hop');void el.offsetWidth;el.classList.add('mi-hop');}
+ _prevCounts[id]=val;el.textContent=val;}
+function counts(){hopCount('#cartCount',state.cart.reduce(function(s,l){return s+l.qty;},0));
+ hopCount('#wishCount',state.wishlist.length);
  $('#kProducts').textContent=state.products.length;
  $('#kVendors').textContent=state.vendors.length;
  $('#kOrders').textContent=state.orders.length;
@@ -236,7 +241,9 @@ function renderCart(){var t=S.cartTotals(state.cart,state.products,state.coupon)
   el.addEventListener('input',saveCheckoutDraft);el.addEventListener('change',saveCheckoutDraft);});
  $('#couponForm').onsubmit=function(e){e.preventDefault();
   var code=new FormData(e.target).get('code').trim().toUpperCase();
-  state.coupon=code?{code:code,pct:0,min:0}:null;banner(code?'Coupon '+code+' will be checked by the server at checkout':'');};
+  state.coupon=code?{code:code,pct:0,min:0}:null;
+  if(code)sentButton(e.target.querySelector('button'),'Applied');
+  banner(code?'Coupon '+code+' will be checked by the server at checkout':'');};
  $('#checkoutForm').onsubmit=checkout;}
 function saveCheckoutDraft(){var f=document.getElementById('checkoutForm');if(!f)return;
  var d={};['customer','phone','address','state','pin','payment'].forEach(function(k){var el=f.querySelector('[name="'+k+'"]');
@@ -256,8 +263,9 @@ function checkout(e){e.preventDefault();if(!state.cart.length||checkoutBusy)retu
    localStorage.removeItem('shopdrop.checkoutDraft');
    history.replaceState({confirmed:r.json.order.id},''); // back shows confirmation, not payment form
    state.cart=[];state.coupon=null;save();syncCartToServer();counts();
-   openDrawer('<h2>Order placed 🎉</h2><p>Order <b>'+esc(r.json.order.id)+'</b> · '+S.money(r.json.order.total)+' · '+esc(r.json.order.payment)+'</p><p>Track it under My orders.</p><a class="primary btn" href="#/orders">My orders</a>');
-   refresh();}
+   if(btn)sentButton(btn,'Order sent',1600);
+   var showConfirm=function(){openDrawer('<h2>Order placed 🎉</h2><p>Order <b>'+esc(r.json.order.id)+'</b> · '+S.money(r.json.order.total)+' · '+esc(r.json.order.payment)+'</p><p>Track it under My orders.</p><a class="primary btn" href="#/orders">My orders</a>');refresh();};
+   if(motionOk())setTimeout(showConfirm,650);else showConfirm();}
   else banner(r.json.error||'Checkout failed — cart kept.');})
  .catch(function(){checkoutBusy=false;keepAwake(false);if(btn)btn.disabled=false;
   banner('Offline or slow network — order queued, retries with the same key. No double charge.');});}
@@ -567,7 +575,8 @@ function wireOtp(){var req=$('#otpRequest'),ver=$('#otpVerify');if(!req)return;
  var dest=function(){return ($('#otpDest').value||'').trim();};
  req.onclick=function(){if(!dest()){$('#otpMsg').textContent='Enter email or phone for the code.';return;}
   api('/api/auth/otp/request',{method:'POST',body:{dest:dest(),consent:true}}).then(function(r){
-   if(r.status<300){localStorage.setItem('shopdrop.otpUntil',String(Date.now()+5*60000));
+   if(r.status<300){sentButton(req,'Sent',3000);
+    localStorage.setItem('shopdrop.otpUntil',String(Date.now()+5*60000));
     localStorage.setItem('shopdrop.otpDest',dest());otpCountdown();
     if('OTPCredential' in window)navigator.credentials.get({otp:{transport:['sms']}})
      .then(function(c){if(c&&c.code)$('#otpCode').value=c.code;}).catch(function(){});}
@@ -577,6 +586,7 @@ function wireOtp(){var req=$('#otpRequest'),ver=$('#otpVerify');if(!req)return;
   if(code.length<4){$('#otpMsg').textContent='Paste the code from SMS/email.';return;}
   api('/api/auth/otp/verify',{method:'POST',body:{dest:dest()||localStorage.getItem('shopdrop.otpDest'),code:code}})
   .then(function(r){$('#otpCode').value='';
+   if(r.status<300)sentButton(ver,'Verified',3000);
    $('#otpMsg').textContent=r.status<300?'✅ Code verified.':(r.json.error||'Wrong code — request a new one.');})
   .catch(function(){$('#otpMsg').textContent='Offline — code kept on screen, verify when connected.';});};
  var savedDest=localStorage.getItem('shopdrop.otpDest');
@@ -597,6 +607,86 @@ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catc
  if(ui.sort&&$('#sort'))$('#sort').value=ui.sort;
  if(ui.route&&(location.hash||'#/')===ui.route&&ui.scrollY)
   setTimeout(function(){window.scrollTo(0,ui.scrollY);},600);})();
+
+/* ===== v3.4 micro-interactions (reel @thedzianis DhLe7ZJpwJT, named):
+   1 arrow relay 2 letter roll 3 square fill 4 tracing outline
+   5 lift and tilt 6 closing brackets 7 button becomes Sent
+   8 selection hop 9 plus to cross 10 pen underline 11 cursor ring.
+   Springs: cubic-bezier(.34,1.56,.64,1). All off under
+   prefers-reduced-motion and low-power/save-data (see styles.css). */
+function motionOk(){return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+ &&!document.documentElement.classList.contains('low-power');}
+function sentButton(btn,label,ms){if(!btn||btn.classList.contains('mi-sent'))return;
+ var orig=btn.innerHTML,wasDisabled=btn.disabled;
+ btn.classList.add('mi-sent');btn.disabled=true;btn.textContent='✓ '+label;
+ setTimeout(function(){btn.classList.remove('mi-sent');btn.innerHTML=orig;
+  btn.disabled=wasDisabled;decorateMicro(btn.parentNode||document);},ms||2400);}
+function decorateMicro(root){
+ (root||document).querySelectorAll('button.primary,button.accent,a.btn.primary,a.btn.accent')
+ .forEach(function(b){if(b.classList.contains('mi-sent')||b.querySelector('.mi-arrow'))return;
+  var s=document.createElement('span');s.className='mi-arrow';s.setAttribute('aria-hidden','true');
+  s.innerHTML='<span class="mi-track"><i>→</i><i>→</i></span>';b.appendChild(s);});}
+function letterRoll(el){if(!el||el.dataset.miRoll)return;el.dataset.miRoll='1';
+ var label=el.textContent.trim();if(!label)return;el.setAttribute('aria-label',label);
+ var out='',i=0;
+ el.childNodes.forEach(function(n){
+  if(n.nodeType!==3){out+=n.outerHTML||'';return;}
+  n.textContent.split('').forEach(function(ch){
+   if(ch===' '||ch==='\u00a0'){out+=' ';return;}
+   var c=esc(ch);
+   out+='<span class="mi-roll" aria-hidden="true"><i style="--d:'+(i++*28)+'ms">'+c+'</i><i style="--d:'+((i-1)*28)+'ms">'+c+'</i></span>';});});
+ el.innerHTML=out;}
+(function initMicro(){
+ /* chatbot markup sits after the script tags: wait for full DOM */
+ if(document.readyState==='loading'){
+  document.addEventListener('DOMContentLoaded',initMicro);return;}
+ document.querySelectorAll('nav a').forEach(letterRoll);
+ letterRoll(document.querySelector('.logo'));
+ decorateMicro(document);
+ var moT=null;
+ new MutationObserver(function(){clearTimeout(moT);
+  moT=setTimeout(function(){decorateMicro(document);},60);})
+  .observe(document.body,{childList:true,subtree:true});
+ /* 9 plus to cross: help bot + OTP details toggles */
+ [['#botBtn','#botBox'],['#otpBox summary',null]].forEach(function(pair){
+  var t=document.querySelector(pair[0]);if(!t||t.querySelector('.mi-plus'))return;
+  var p=document.createElement('span');p.className='mi-plus';p.setAttribute('aria-hidden','true');
+  t.insertBefore(p,t.firstChild);t.classList.add('mi-toggle');
+  if(pair[1]&&!t.onclick)t.onclick=function(){
+   var box=document.querySelector(pair[1]);if(box)box.hidden=!box.hidden;};
+  t.addEventListener('click',function(){setTimeout(function(){
+   var open=pair[1]?!(document.querySelector(pair[1])||{}).hidden
+    :document.querySelector('#otpBox').open;
+   t.classList.toggle('open',!!open);},0);});});
+ /* 8 selection hop: category/sort selects */
+ ['category','sort'].forEach(function(id){var el=document.getElementById(id);
+  if(el)el.addEventListener('change',function(){if(!motionOk())return;
+   el.classList.remove('mi-hop');void el.offsetWidth;el.classList.add('mi-hop');});});
+ /* 5 lift and tilt: product cards, fine pointer only */
+ if(window.matchMedia('(pointer: fine)').matches){
+  document.addEventListener('pointermove',function(e){
+   var card=e.target.closest?e.target.closest('.product'):null;
+   document.querySelectorAll('.product.mi-tilt').forEach(function(c){
+    if(c!==card){c.classList.remove('mi-tilt');c.style.transform='';}});
+   if(!card||!motionOk())return;
+   var r=card.getBoundingClientRect();
+   var x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+   card.classList.add('mi-tilt');
+   card.style.transform='translateY(-6px) perspective(700px) rotateX('+(-y*5).toFixed(2)
+    +'deg) rotateY('+(x*5).toFixed(2)+'deg)';});
+  /* 11 cursor ring: follows, grows over interactive elements,
+     native cursor stays visible (accessibility) */
+  var ring=document.createElement('div');ring.id='cursorRing';
+  ring.setAttribute('aria-hidden','true');document.body.appendChild(ring);
+  var mx=-100,my=-100,rx=-100,ry=-100;
+  document.addEventListener('pointermove',function(e){mx=e.clientX;my=e.clientY;
+   var hot=e.target.closest&&e.target.closest('a,button,select,input,textarea,summary,label');
+   ring.classList.toggle('hot',!!hot);ring.classList.add('on');});
+  document.addEventListener('pointerleave',function(){ring.classList.remove('on');});
+  (function loop(){rx+=(mx-rx)*.22;ry+=(my-ry)*.22;
+   ring.style.transform='translate('+rx+'px,'+ry+'px) translate(-50%,-50%)';
+   requestAnimationFrame(loop);})();}
+})();
 
 counts();refreshMe().then(refresh);retryPending();retryUploads();syncCartFromServer();
 })();

@@ -118,3 +118,80 @@ html.dark #botBox{background:#242019;color:#f5edd8}
 .lock-screen .card{max-width:420px;width:100%;text-align:center}
 #otpBox{margin-top:14px;border:3px dashed #26221c;border-radius:16px;padding:12px}
 #otpBox summary{font-weight:900;cursor:pointer;min-height:44px}
+
+/* ===== v3.4 micro-interactions (reel @thedzianis: name them or AI skips them)
+   Spring timing everywhere: cubic-bezier(.34,1.56,.64,1).
+   Killed by .low-power and prefers-reduced-motion rules above. ===== */
+/* 1 arrow relay: twin arrows hand off on hover/focus */
+.mi-arrow{display:inline-block;width:1em;overflow:hidden;vertical-align:-.12em;margin-inline-start:7px}
+.mi-arrow .mi-track{display:flex;width:2em;transition:transform .38s cubic-bezier(.34,1.56,.64,1)}
+.mi-arrow i{flex:0 0 1em;font-style:normal;text-align:center}
+button:hover .mi-arrow .mi-track,button:focus-visible .mi-arrow .mi-track,
+a.btn:hover .mi-arrow .mi-track,a.btn:focus-visible .mi-arrow .mi-track{transform:translateX(-1em)}
+[dir="rtl"] .mi-arrow{transform:scaleX(-1)}
+/* 2 letter roll: logo + nav letters roll up in stagger */
+.mi-roll{display:inline-block;overflow:hidden;height:1.15em;vertical-align:top}
+.mi-roll i{display:block;font-style:normal;line-height:1.15em;
+ transition:transform .42s cubic-bezier(.34,1.56,.64,1);transition-delay:var(--d,0ms)}
+a:hover .mi-roll i,a:focus-visible .mi-roll i{transform:translateY(-1.15em)}
+/* 3 square fill: ghost/tab buttons fill from the square corner */
+button.ghost,.tab{transition:box-shadow .38s cubic-bezier(.34,1.56,.64,1),transform .12s}
+button.ghost:hover,.tab:hover{box-shadow:inset 0 0 0 60px #ffe5ec,2px 3px 0 #26221c}
+.tab.active:hover{box-shadow:inset 0 0 0 60px #ffd23f,2px 3px 0 #26221c}
+html.dark button.ghost:hover,html.dark .tab:hover{box-shadow:inset 0 0 0 60px #3a2b33,2px 3px 0 #000}
+/* 4 tracing outline: dashed crayon outline traces in around cards */
+.card,.hero-card{outline:3px dashed transparent;outline-offset:12px;
+ transition:outline-color .3s,outline-offset .45s cubic-bezier(.34,1.56,.64,1)}
+.card:hover,.card:focus-within,.hero-card:hover{outline-color:#2ec4b6;outline-offset:5px}
+/* 5 lift and tilt: product cards lift (JS adds pointer tilt) */
+.product{transition:transform .35s cubic-bezier(.34,1.56,.64,1),box-shadow .35s}
+.product:hover{box-shadow:7px 10px 0 #26221c}
+.product.mi-tilt{will-change:transform}
+/* 6 closing brackets + 10 pen underline: nav links */
+nav a{position:relative;border-bottom:none;padding:2px 4px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='6' viewBox='0 0 60 6'%3E%3Cpath d='M1 4 Q 15 1 30 3.5 T 59 3' fill='none' stroke='%23ff6b6b' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:0 100%;background-size:0% 6px;
+ transition:background-size .45s cubic-bezier(.34,1.56,.64,1),color .2s}
+nav a:hover,nav a:focus-visible{background-size:100% 6px}
+nav a::before,nav a::after{display:inline-block;opacity:0;font-weight:900;color:#d64545;
+ transition:opacity .25s,transform .38s cubic-bezier(.34,1.56,.64,1)}
+nav a::before{content:"[";transform:translateX(-7px)}
+nav a::after{content:"]";transform:translateX(7px)}
+nav a:hover::before,nav a:focus-visible::before{opacity:1;transform:translateX(-2px)}
+nav a:hover::after,nav a:focus-visible::after{opacity:1;transform:translateX(2px)}
+footer a{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='6' viewBox='0 0 60 6'%3E%3Cpath d='M1 4 Q 15 1 30 3.5 T 59 3' fill='none' stroke='%232ec4b6' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:0 100%;background-size:0% 6px;
+ transition:background-size .45s cubic-bezier(.34,1.56,.64,1)}
+footer a:hover,footer a:focus-visible{background-size:100% 6px}
+/* 7 button becomes Sent */
+button.mi-sent{background:#b8f1cc!important;color:#0b3d20!important;opacity:1!important;
+ animation:miPop .45s cubic-bezier(.34,1.56,.64,1)}
+@keyframes miPop{0%{transform:scale(.92)}55%{transform:scale(1.06)}100%{transform:scale(1)}}
+/* 8 selection hop: active auth tab, cart/wishlist counts, selects */
+.tab.active{animation:miHop .5s cubic-bezier(.34,1.56,.64,1)}
+.mi-hop{animation:miHop .5s cubic-bezier(.34,1.56,.64,1)}
+#cartCount,#wishCount{display:inline-block}
+@keyframes miHop{0%{transform:translateY(0)}40%{transform:translateY(-7px) scale(1.12)}
+ 70%{transform:translateY(1px)}100%{transform:translateY(0)}}
+/* 9 plus to cross: help bot + OTP toggles */
+.mi-plus{position:relative;display:inline-block;width:16px;height:16px;vertical-align:-3px;
+ margin-inline-end:7px;transition:transform .38s cubic-bezier(.34,1.56,.64,1)}
+.mi-plus::before,.mi-plus::after{content:"";position:absolute;left:50%;top:50%;
+ background:currentColor;border-radius:2px}
+.mi-plus::before{width:16px;height:3px;transform:translate(-50%,-50%)}
+.mi-plus::after{width:3px;height:16px;transform:translate(-50%,-50%)}
+.mi-toggle.open .mi-plus{transform:rotate(45deg)}
+/* 11 cursor ring: fine-pointer desktops only, native cursor kept */
+#cursorRing{display:none}
+@media(pointer:fine){
+ #cursorRing{display:block;position:fixed;left:0;top:0;width:32px;height:32px;z-index:300;
+  border:3px solid #d64545;border-radius:55% 45% 60% 40%/45% 60% 40% 55%;
+  pointer-events:none;opacity:0;transition:opacity .25s,width .3s cubic-bezier(.34,1.56,.64,1),
+  height .3s cubic-bezier(.34,1.56,.64,1),border-color .25s,background .25s}
+ #cursorRing.on{opacity:.85}
+ #cursorRing.hot{width:48px;height:48px;border-color:#2ec4b6;background:rgba(46,196,182,.14)}
+}
+.low-power #cursorRing{display:none!important}
+@media(prefers-reduced-motion:reduce){#cursorRing{display:none!important}}
+:focus-visible{outline:3px dashed #d64545;outline-offset:3px}
+.logo,nav a{white-space:nowrap}

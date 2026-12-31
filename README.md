@@ -1,4 +1,4 @@
-# Shop Drop — real multi-vendor marketplace (v3.2.0)
+# Shop Drop — real multi-vendor marketplace (v3.4.0)
 
 By Hanshik Raj Nagula, Founder of Veltrix Solutions. Crayon UI.
 
@@ -23,7 +23,7 @@ any existing DB on upgrade.)
 
 ## Run / deploy
 ```bash
-npm test   # 65 tests incl. empty-start, buyer/seller, approval, invite-only admin
+npm test   # 98 tests incl. empty-start, buyer/seller, approval, invite-only admin
 AUTH_SECRET=<long-random> ADMIN_EMAIL=owner@shop.example ADMIN_PASSWORD=<10+ chars> npm start
 ```
 Vercel: import repo, set `AUTH_SECRET`, `MONGODB_URI` (db `shopdrop`),
@@ -40,3 +40,8 @@ Optional CAPTCHA: CAPTCHA_PROVIDER/SITE_KEY/SECRET env (fail-closed).
 
 India commercial: Seller Studio, INR GST invoices, states/PIN, UPI/Razorpay
 connect-required + COD, Hindi/English/Arabic, artisan categories, KYC/GST optional.
+
+v3.4.0: eleven named micro-interactions (arrow relay, letter roll,
+square fill, tracing outline, lift and tilt, closing brackets,
+button becomes Sent, selection hop, plus to cross, pen underline,
+cursor ring) — spring-timed, off under reduced-motion/low-power.
